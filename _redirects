@@ -12,9 +12,12 @@
 
 # The asset router redirects these on its own (html_handling:
 # auto-trailing-slash), but with a 307, which tells a crawler the move is
-# temporary and to keep the old URL. They are permanent: the first two are the
-# file behind the canonical URL they point at, and /api is that page without
-# its trailing slash. A rule here fires before the router's own redirect does.
+# temporary and to keep the old URL. They are permanent: each is another
+# spelling of the canonical URL it points at — the file behind it, that file
+# without .html, or the page without its trailing slash. A rule here fires
+# before the router's own redirect does.
 /index.html / 301
+/index / 301
 /api/index.html /api/ 301
+/api/index /api/ 301
 /api /api/ 301

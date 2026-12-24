@@ -1884,7 +1884,7 @@ testFiles('an ampersand in an event link is escaped in its href',
 // --- The file behind each canonical URL redirects to it for good. Left to
 // itself the asset router sends /index.html to / with a 307, which tells a
 // crawler to keep the old URL.
-for (const rule of ['/index.html / 301', '/api/index.html /api/ 301']) {
+for (const rule of ['/index.html / 301', '/index / 301', '/api/index.html /api/ 301', '/api/index /api/ 301', '/api /api/ 301']) {
   assert.ok(originalRedirects.includes(`\n${rule}\n`), `fixture assumption broken: _redirects has no "${rule}" line`);
 }
 
@@ -1904,6 +1904,18 @@ testFiles('a redirect with no status fails the build',
 testFiles('a redirect to a page other than its own canonical URL fails the build',
   { '_redirects': originalRedirects.replace('/api/index.html /api/ 301', '/api/index.html / 301') },
   1, '_redirects sends /api/index.html to / with 301');
+
+// The router serves three more spellings of these two pages, each with its own
+// 307: both files without .html, and /api/ without its slash (SEO1, B20).
+for (const [source, target] of [['/index', '/'], ['/api/index', '/api/'], ['/api', '/api/']]) {
+  const rule = `\n${source} ${target} 301\n`;
+  testFiles(`dropping the ${source} redirect fails the build`,
+    { '_redirects': originalRedirects.replace(rule, '\n') },
+    1, `_redirects has no rule for ${source} `);
+  testFiles(`a temporary ${source} redirect fails the build`,
+    { '_redirects': originalRedirects.replace(rule, `\n${source} ${target} 302\n`) },
+    1, `_redirects sends ${source} to ${target} with 302`);
+}
 
 // --- /404 says 404. The Worker's branch for it only runs if run_worker_first
 // sends the path there; without the route the asset router serves the

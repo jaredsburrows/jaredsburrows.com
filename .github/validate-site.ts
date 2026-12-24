@@ -1836,23 +1836,29 @@ for (const line of redirects.split('\n')) {
   }
 }
 
-// --- _redirects: the file behind each canonical URL redirects to it for
-// good. Cloudflare's asset router sends /index.html to / on its own
-// (html_handling: auto-trailing-slash), but with a 307 — "temporary, keep
-// asking for the old URL" — when the truth is that the file has exactly one
-// address. A rule in _redirects fires before the router's own, and makes it a
-// 301. One rule per page in INDEXABLE_PAGES, so a page added there is asked for
-// its redirect here.
+// --- _redirects: every other spelling of a canonical URL redirects to it for
+// good. Cloudflare's asset router sends /index.html, /index and /api to the
+// page on its own (html_handling: auto-trailing-slash), but with a 307 —
+// "temporary, keep asking for the old URL" — when the truth is that the page
+// has exactly one address. A rule in _redirects fires before the router's own,
+// and makes it a 301. The spellings are derived from INDEXABLE_PAGES, so a page
+// added there is asked for its redirects here.
 const redirectRules = redirects.split('\n')
   .filter((line) => !/^\s*(#|$)/.test(line))
   .map((line) => line.trim().split(/\s+/));
 for (const [file, , pathname] of INDEXABLE_PAGES) {
-  const source = `/${file}`;
-  const rule = redirectRules.find(([from]) => from === source);
-  if (!rule) {
-    bad(`_redirects has no rule for ${source} — the asset router would redirect it to ${pathname} with a 307, which tells a crawler the move is temporary; add "${source} ${pathname} 301"`);
-  } else if (rule[1] !== pathname || rule[2] !== '301') {
-    bad(`_redirects sends ${source} to ${rule[1]} with ${rule[2] ?? 'no status (a 302)'} — it is the file behind ${SITE_ORIGIN}${pathname} and must redirect there with a 301`);
+  const sources = [
+    `/${file}`,
+    `/${file.replace(/\.html$/, '')}`,
+    ...(pathname === '/' ? [] : [pathname.replace(/\/$/, '')]),
+  ];
+  for (const source of sources) {
+    const rule = redirectRules.find(([from]) => from === source);
+    if (!rule) {
+      bad(`_redirects has no rule for ${source} — the asset router would redirect it to ${pathname} with a 307, which tells a crawler the move is temporary; add "${source} ${pathname} 301"`);
+    } else if (rule[1] !== pathname || rule[2] !== '301') {
+      bad(`_redirects sends ${source} to ${rule[1]} with ${rule[2] ?? 'no status (a 302)'} — it is another spelling of ${SITE_ORIGIN}${pathname} and must redirect there with a 301`);
+    }
   }
 }
 

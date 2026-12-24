@@ -240,9 +240,10 @@ the router also serves that file at `/404` as an ordinary page, with a 200 — a
 page saying "Page not found" that reports success. The Worker returns the same
 page there with a 404. `/404.html` and `/404/` redirect to `/404`.
 
-`/index.html`, `/api/index.html` and `/api` are 301s in `_redirects`. The asset
-router would redirect all three itself, but with a 307, which tells a crawler
-the move is temporary.
+`/index.html`, `/index`, `/api/index.html`, `/api/index` and `/api` are 301s in
+`_redirects`. The asset router would redirect all five itself, but with a 307,
+which tells a crawler the move is temporary. CI requires these rules for every
+page in the sitemap.
 
 `/` must never be given a cache TTL. It has two representations on one URL, and
 Cloudflare's cache keys only on the URL and `Accept-Encoding` — it ignores
