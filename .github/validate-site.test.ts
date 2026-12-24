@@ -1656,6 +1656,67 @@ testFiles('a card icon this site does not serve fails the build',
   withCard((card) => { card.iconUrl = 'https://jaredsburrows.com/static/image/agent.png'; }),
   1, 'references missing file https://jaredsburrows.com/static/image/agent.png');
 
+// --- Canonical URLs: every page in sitemap.xml names itself, once, in both
+// <link rel="canonical"> and og:url. /api/ shipped with neither, so a copy of
+// it reached at /api/index.html or with a query string had nothing telling a
+// crawler which URL the page is.
+const originalApiHtml = fs.readFileSync(path.join(repoRoot, 'api/index.html'), 'utf8');
+const originalSitemap = fs.readFileSync(path.join(repoRoot, 'sitemap.xml'), 'utf8');
+const API_CANONICAL = '<link rel="canonical" href="https://jaredsburrows.com/api/">';
+const API_OG_URL = '<meta property="og:url" content="https://jaredsburrows.com/api/">';
+for (const tag of [API_CANONICAL, API_OG_URL]) {
+  assert.ok(originalApiHtml.includes(tag), `fixture assumption broken: api/index.html has no ${tag}`);
+}
+assert.ok(originalSitemap.includes('<loc>https://jaredsburrows.com/api/</loc>'),
+  'fixture assumption broken: sitemap.xml no longer lists /api/');
+
+testFiles('a page with no canonical fails the build',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, '') },
+  1, 'api/index.html has 0 <link rel="canonical"> elements');
+
+testFiles('a canonical that names another page fails the build',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, '<link rel="canonical" href="https://jaredsburrows.com/">') },
+  1, 'api/index.html canonical is "https://jaredsburrows.com/"');
+
+testFiles('a second canonical fails the build',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `${API_CANONICAL}\n    ${API_CANONICAL}`) },
+  1, 'api/index.html has 2 <link rel="canonical"> elements');
+
+// A commented-out tag is documentation, not markup: no crawler reads it.
+testFiles('a canonical that exists only inside an HTML comment does not count',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `<!-- ${API_CANONICAL} -->`) },
+  1, 'api/index.html has 0 <link rel="canonical"> elements');
+
+testFiles('an og:url that disagrees with the canonical fails the build',
+  { 'api/index.html': originalApiHtml.replace(API_OG_URL, '<meta property="og:url" content="https://jaredsburrows.com/">') },
+  1, 'api/index.html og:url is "https://jaredsburrows.com/"');
+
+testFiles('the homepage is held to the same rule',
+  { 'index.html': originalIndexHtml.replace('<link rel="canonical" href="https://jaredsburrows.com/">', '') },
+  1, 'index.html has 0 <link rel="canonical"> elements');
+
+testFiles('a page dropped from sitemap.xml fails the build',
+  { 'sitemap.xml': originalSitemap.replace('<loc>https://jaredsburrows.com/api/</loc>', '<loc>https://jaredsburrows.com/</loc>') },
+  1, 'sitemap.xml does not list https://jaredsburrows.com/api/');
+
+testFiles('a sitemap entry with no canonical page behind it fails the build',
+  { 'sitemap.xml': originalSitemap.replace('<loc>https://jaredsburrows.com/api/</loc>', '<loc>https://jaredsburrows.com/api/</loc><loc>https://jaredsburrows.com/talks/</loc>') },
+  1, 'sitemap.xml lists https://jaredsburrows.com/talks/');
+
+// --- /api/ is a page like the other two, so its references are checked like
+// theirs. Relative ones resolve against /api/, not the site root.
+testFiles('the /api/ page referencing a missing stylesheet fails the build',
+  { 'api/index.html': originalApiHtml.replace('href="/static/css/home.css"', 'href="/static/css/api.css"') },
+  1, 'api/index.html references missing file /static/css/api.css');
+
+testFiles('a relative reference on /api/ resolves against /api/',
+  { 'api/index.html': originalApiHtml.replace('href="/api/openapi.json"', 'href="openapi.json"') },
+  0);
+
+testFiles('a relative reference on /api/ that only exists at the site root fails the build',
+  { 'api/index.html': originalApiHtml.replace('href="/api/openapi.json"', 'href="robots.txt"') },
+  1, 'api/index.html references missing file robots.txt');
+
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

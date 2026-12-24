@@ -9,12 +9,44 @@
     <link rel="stylesheet" href="/static/css/home.css" type="text/css">
     <link rel="shortcut icon" href="/favicon.ico" type="image/x-icon">
     <link rel="icon" href="/favicon.ico" type="image/x-icon">
+    <link rel="canonical" href="https://jaredsburrows.com/api/">
     <meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)">
+
+    <!-- OpenGraph Meta - https://ogp.me/ -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Talks API — jaredsburrows.com">
+    <meta property="og:description" content="A small read-only JSON API over the conference talks listed on jaredsburrows.com, described by OpenAPI 3.1 and discoverable through an RFC 9727 API catalog.">
+    <meta property="og:site_name" content="Jared Burrows">
+    <meta property="og:url" content="https://jaredsburrows.com/api/">
+    <meta property="og:image" content="https://jaredsburrows.com/static/image/avatar-460.jpg">
+    <meta property="og:image:width" content="460">
+    <meta property="og:image:height" content="460">
+    <meta property="og:image:alt" content="Portrait of Jared Burrows">
+    <!-- End OpenGraph Meta - https://ogp.me/ -->
+
+    <!-- Twitter Meta -->
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:site" content="@jaredsburrows">
+    <meta name="twitter:title" content="Talks API — jaredsburrows.com">
+    <meta name="twitter:description" content="A small read-only JSON API over the conference talks listed on jaredsburrows.com, described by OpenAPI 3.1 and discoverable through an RFC 9727 API catalog.">
+    <meta name="twitter:image" content="https://jaredsburrows.com/static/image/avatar-460.jpg">
+    <meta name="twitter:image:alt" content="Portrait of Jared Burrows">
+    <!-- End Twitter Meta -->
+
     <!-- Page-specific and tiny: kept here rather than in home.css so the
          homepage's render-blocking stylesheet does not carry rules only this
          page uses. style-src allows 'unsafe-inline' (see _headers). -->
     <style>
+      /* home.css styles links only where the homepage has them (.meta, the
+         talk panels, the footer), so the ones in this page's prose fell
+         through to the browser default: blue, and visited purple on the dark
+         background. Same three declarations as those rules. */
+      .api a {
+        color: var(--link);
+        text-decoration: none;
+        border-bottom: 1px solid var(--link-underline);
+      }
       .api pre {
         overflow-x: auto;
         padding: 0.75rem 1rem;

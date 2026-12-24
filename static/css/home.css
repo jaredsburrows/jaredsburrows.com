@@ -312,6 +312,23 @@ nav .ar {
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.85));
 }
 
+/* One line under the list, set like .meta and the footer. It is the only
+   thing on the page a person can click to reach /api/ — the <link> elements
+   in the head that point there are for agents. Never inside a row, so
+   --text-4 only has to clear --bg. */
+.talks-api {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: var(--text-4);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+.talks-api a {
+  color: var(--link);
+  text-decoration: none;
+  border-bottom: 1px solid var(--link-underline);
+}
+
 footer {
   display: flex;
   flex-wrap: wrap;
