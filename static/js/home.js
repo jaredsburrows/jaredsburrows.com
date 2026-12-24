@@ -80,6 +80,7 @@
         const toggle = row.querySelector('.tg');
         row.setAttribute('aria-expanded', 'false');
         panel.inert = true;
+        row.disabled = false;
         let loaded = false;
         row.addEventListener('click', () => {
             const open = item.classList.toggle('open');

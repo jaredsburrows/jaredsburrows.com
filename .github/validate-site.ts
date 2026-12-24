@@ -637,12 +637,19 @@ if (talksFromJs && talksJson && !isDeepStrictEqual(talksJson.talks, talksFromJs)
 // home.js reads this markup too, and nothing else: data-youtube and
 // data-speakerdeck are the ids it builds the players from on first expand, and
 // .tt is the title it labels them with. The <noscript> line carries the same
-// two destinations as plain links, for a browser that will never run it.
+// two destinations as plain links, for a browser that will never run it. Each
+// is named after its talk: three links called "Slides" are indistinguishable
+// in a screen reader's link list. The venue is part of the name because two
+// talks share a title.
+//
+// The row button is written disabled, because nothing can operate it until
+// home.js runs. home.js enables it.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escapeAttribute = (text: string) => escapeText(text).replace(/"/g, '&quot;');
-const externalLink = (href: string, label: string) =>
-  `<a href="${escapeAttribute(href)}" target="_blank" rel="noopener">${escapeText(label)} ↗</a>`;
+/** @param name Accessible name, when the visible label is not enough. */
+const externalLink = (href: string, label: string, name?: string) =>
+  `<a href="${escapeAttribute(href)}" target="_blank" rel="noopener"${name === undefined ? '' : ` aria-label="${escapeAttribute(name)}"`}>${escapeText(label)} ↗</a>`;
 /** One talk as the lines of its element, indented from its own start tag. */
 const renderTalk = (talk: Talk): string[] => {
   const [year, month] = talk.date.split('-');
@@ -650,13 +657,14 @@ const renderTalk = (talk: Talk): string[] => {
     ...(talk.youtube ? [` data-youtube="${escapeAttribute(talk.youtube)}"`] : []),
     ...(talk.speakerdeck ? [` data-speakerdeck="${escapeAttribute(talk.speakerdeck)}"`] : []),
   ].join('');
+  const embedLink = (href: string, label: string) => externalLink(href, label, `${label}: ${talk.title}, ${talk.where}`);
   const withoutScript = [
-    ...(talk.youtube ? [externalLink(`https://www.youtube.com/watch?v=${talk.youtube}`, 'Video')] : []),
-    ...(talk.speakerdeck ? [externalLink(`https://speakerdeck.com/player/${talk.speakerdeck}`, 'Slides')] : []),
+    ...(talk.youtube ? [embedLink(`https://www.youtube.com/watch?v=${talk.youtube}`, 'Video')] : []),
+    ...(talk.speakerdeck ? [embedLink(`https://speakerdeck.com/player/${talk.speakerdeck}`, 'Slides')] : []),
   ];
   return [
     `<div class="talk"${embedIds}>`,
-    '  <button class="talk-row" type="button">',
+    '  <button class="talk-row" type="button" disabled>',
     `    <time class="dt" datetime="${escapeAttribute(talk.date)}">${MONTHS[Number(month) - 1]} ${year}</time>`,
     `    <span class="tt">${escapeText(talk.title)}</span>`,
     `    <span class="vn">${escapeText(talk.where)}</span>`,
@@ -697,16 +705,18 @@ if (Array.isArray(talksFromJs)) {
     // not take every check below down with it.
     bad(`static/js/talks.js could not be rendered as markup: ${messageOf(error)} — node .github/validate-talks.ts says which entry is malformed`);
   }
-  if (rendered !== undefined && !indexHtml.includes(rendered)) {
+  // Comments come off once, for both checks below: a list quoted in one is
+  // documentation, so it neither counts as rows nor vouches for the live list.
+  const liveHtml = withoutComments(indexHtml);
+  if (rendered !== undefined && !liveHtml.includes(rendered)) {
     bad(`index.html: the talks list is not what static/js/talks.js renders to — a reader without JavaScript, and every crawler that runs none, would be shown different talks from the ones the site publishes. Replace the whole <div id="talks-list"> element in index.html with exactly this:\n${rendered}`);
   }
-  // The block above being present does not make it the only one. home.js makes
-  // an accordion row of every .talk in the list, so a stray one is a talk the
-  // site does not publish. Comments come off first: a row quoted in one is
-  // documentation.
-  const rows = (indexHtml.replace(/<!--[\s\S]*?-->/g, '').match(/\sclass="talk"/g) ?? []).length;
+  // The block above being present does not make it the only one: a stray .talk
+  // anywhere on the page is a talk the site does not publish. home.js looks
+  // only inside #talks-list, so one outside it would not even open.
+  const rows = startTags(liveHtml).filter((tag) => attributeOf(tag, 'class')?.split(/\s+/).includes('talk')).length;
   if (rows !== talksFromJs.length) {
-    bad(`index.html has ${rows} elements with class="talk", but static/js/talks.js has ${talksFromJs.length} talks — every one of them becomes an accordion row, so the page would list a talk the site does not publish, or miss one it does`);
+    bad(`index.html has ${rows} elements with class="talk", but static/js/talks.js has ${talksFromJs.length} talks — the page would show a talk the site does not publish, or miss one it does`);
   }
 }
 

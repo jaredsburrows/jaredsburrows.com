@@ -46,15 +46,21 @@
     <!-- The stylesheet stays below the analytics snippets: an inline script that
          follows a pending stylesheet waits for it, which would delay gtm.js. -->
     <link rel="stylesheet" href="static/css/home.css" type="text/css">
-    <!-- Nothing can expand a talk without JavaScript, so there every panel is
-         laid open and the rows stop presenting themselves as controls: no
-         pointer, no hover, no toggle glyph, and no column left empty where the
-         glyph was. After the stylesheet, so these win on source order alone. -->
+    <!-- Nothing can expand a talk without JavaScript, so with scripting off
+         every panel is laid open, the toggle glyph is hidden, and the row's
+         grid drops the column the glyph was in, at both widths. The rows are
+         disabled in the markup until home.js enables them, which keeps them out
+         of the tab order; a screen reader still announces them, as unavailable
+         buttons. home.css styles that state, so it also holds when home.js
+         fails to load. After the stylesheet, so these win on source order
+         alone. -->
     <noscript>
       <style>
         .talk-panel { grid-template-rows: 1fr; }
-        .talk-row { cursor: default; grid-template-columns: 76px 1fr auto; }
-        .talk-row:hover, .talk-row:active { background: none; }
+        .talk-row { grid-template-columns: 76px 1fr auto; }
+        @media (max-width: 560px) {
+          .talk-row { grid-template-columns: 76px 1fr; }
+        }
         .talks .tg { display: none; }
       </style>
     </noscript>
@@ -210,13 +216,13 @@
         <h2>Presentations</h2>
         <!-- Every talk, as markup: a reader without JavaScript and a crawler
              that runs none both get the list. Do not edit this element by
-             hand. Edit static/js/talks.ts and run
-             `node .github/validate-site.ts`, which prints the block to paste
-             here and fails the build until the two agree. home.js only makes
-             these rows an accordion. -->
+             hand. Edit static/js/talks.ts, run `npm run build`, and only then
+             run `node .github/validate-site.ts`: it reads the compiled
+             talks.js, prints the block to paste here, and fails the build until
+             the two agree. home.js only makes these rows an accordion. -->
         <div id="talks-list">
           <div class="talk" data-speakerdeck="f87003a516e24a9fb11fcc119e535450">
-            <button class="talk-row" type="button">
+            <button class="talk-row" type="button" disabled>
               <time class="dt" datetime="2017-11-08">Nov 2017</time>
               <span class="tt">The Road to Single Dex</span>
               <span class="vn">GDG SF Meetup</span>
@@ -228,13 +234,13 @@
                   <p>Lean Android applications with small APK sizes and low method counts are hard to come by nowadays as some of the most used libraries such as AppCompat and Play Services continue to grow in size. In an increasingly mobile first world, it is important to try and maintain a lean application in order to avoid loading extra DEX files, slowing down local development builds and increasing the size of the updates you ship to your customers.</p>
                   <p>This talk is centered around how I was able to lower Yammer for Android’s method count down to a single DEX and will give several tips on how to help you lower the number of methods and overall APK size of your application.</p>
                   <p class="talk-meta"><a href="https://web.archive.org/web/20230121093345/https://gdg.community.dev/events/details/google-gdg-san-francisco-presents-interns-say-hello-often-the-road-to-single-dex-lean-android-applications/" target="_blank" rel="noopener">GDG SF Meetup · San Francisco, CA, USA ↗</a></p>
-                  <noscript><p class="talk-meta"><a href="https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450" target="_blank" rel="noopener">Slides ↗</a></p></noscript>
+                  <noscript><p class="talk-meta"><a href="https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450" target="_blank" rel="noopener" aria-label="Slides: The Road to Single Dex, GDG SF Meetup">Slides ↗</a></p></noscript>
                 </div>
               </div>
             </div>
           </div>
           <div class="talk" data-youtube="rvwAlbtbtmM" data-speakerdeck="4206b3835eb141ba84cb91cb95cef7f6">
-            <button class="talk-row" type="button">
+            <button class="talk-row" type="button" disabled>
               <time class="dt" datetime="2017-11-05">Nov 2017</time>
               <span class="tt">Make Your Build Great Again</span>
               <span class="vn">Droidcon</span>
@@ -245,13 +251,13 @@
                 <div class="talk-body">
                   <p>Slow builds have been plaguing Android development since the very beginning, especially for large multi-dex projects. As libraries tend to grow in size and the more libraries an application consumes it will slow down the build, especially when an application goes over the multi-dex limit. Libraries aren't the only thing that can slow down the build, adding many Gradle plugins and repositories can increase the time it takes to configure the Gradle build. This talk will be centered around how I was able to decrease Yammer for Android's Gradle build times by optimizing our use of the Android Gradle plugin and the Gradle setup of our multi-project build and will give several tools and tips on how to help you profile and decrease your build times as well.</p>
                   <p class="talk-meta"><a href="https://web.archive.org/web/20171019135514/https://sf.droidcon.com/" target="_blank" rel="noopener">Droidcon · San Francisco, CA, USA ↗</a></p>
-                  <noscript><p class="talk-meta"><a href="https://www.youtube.com/watch?v=rvwAlbtbtmM" target="_blank" rel="noopener">Video ↗</a> · <a href="https://speakerdeck.com/player/4206b3835eb141ba84cb91cb95cef7f6" target="_blank" rel="noopener">Slides ↗</a></p></noscript>
+                  <noscript><p class="talk-meta"><a href="https://www.youtube.com/watch?v=rvwAlbtbtmM" target="_blank" rel="noopener" aria-label="Video: Make Your Build Great Again, Droidcon">Video ↗</a> · <a href="https://speakerdeck.com/player/4206b3835eb141ba84cb91cb95cef7f6" target="_blank" rel="noopener" aria-label="Slides: Make Your Build Great Again, Droidcon">Slides ↗</a></p></noscript>
                 </div>
               </div>
             </div>
           </div>
           <div class="talk" data-youtube="ZmI-NZ1akow" data-speakerdeck="f87003a516e24a9fb11fcc119e535450">
-            <button class="talk-row" type="button">
+            <button class="talk-row" type="button" disabled>
               <time class="dt" datetime="2017-06-22">Jun 2017</time>
               <span class="tt">The Road to Single Dex</span>
               <span class="vn">Gradle Summit</span>
@@ -263,7 +269,7 @@
                   <p>Lean Android applications with small APK sizes and low method counts are hard to come by nowadays as some of the most used libraries such as AppCompat and Play Services continue to grow in size. In an increasingly mobile first world, it is important to try and maintain a lean application in order to avoid loading extra DEX files, slowing down local development builds and increasing the size of the updates you ship to your customers.</p>
                   <p>This talk is centered around how I was able to lower Yammer for Android’s method count down to a single DEX and will give several tips on how to help you lower the number of methods and overall APK size of your application.</p>
                   <p class="talk-meta"><a href="https://web.archive.org/web/20170630105307/https://summit.gradle.com/" target="_blank" rel="noopener">Gradle Summit · Palo Alto, CA, USA ↗</a></p>
-                  <noscript><p class="talk-meta"><a href="https://www.youtube.com/watch?v=ZmI-NZ1akow" target="_blank" rel="noopener">Video ↗</a> · <a href="https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450" target="_blank" rel="noopener">Slides ↗</a></p></noscript>
+                  <noscript><p class="talk-meta"><a href="https://www.youtube.com/watch?v=ZmI-NZ1akow" target="_blank" rel="noopener" aria-label="Video: The Road to Single Dex, Gradle Summit">Video ↗</a> · <a href="https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450" target="_blank" rel="noopener" aria-label="Slides: The Road to Single Dex, Gradle Summit">Slides ↗</a></p></noscript>
                 </div>
               </div>
             </div>

@@ -1829,10 +1829,40 @@ testFiles('talk rows out of order fail the build',
   { 'index.html': originalIndexHtml.replace(newestTalkBlock + nextTalkBlock, () => nextTalkBlock + newestTalkBlock) },
   1, TALKS_DRIFT);
 
-// home.js makes an accordion row of every .talk it finds, wherever it is.
-testFiles('a talk row outside the rendered list fails the build',
-  { 'index.html': originalIndexHtml.replace('<footer>', () => '<div class="talk"></div>\n      <footer>') },
-  1, `has ${talkBlocks.length + 1} elements with class="talk"`);
+// B27: the source may list the talks in any order — talks.ts says so — and the
+// markup is newest first regardless. Both files are reversed and the page is
+// left alone, so it still passes only if the renderer sorts.
+const oldestFirst = [...JSON.parse(originalTalksJson).talks].reverse();
+testFiles('talks listed oldest first in the data still match the newest-first markup',
+  {
+    'static/js/talks.js': `window.TALKS = ${JSON.stringify(oldestFirst)};\n`,
+    'api/talks.json': JSON.stringify({ talks: oldestFirst }),
+  },
+  0);
+
+// A stray row outside the list never becomes a control — home.js looks only
+// inside #talks-list — but it is still a talk nobody published. The class list
+// is read as a list, in every quoting HTML allows (S52).
+for (const row of ['<div class="talk"></div>', '<div class="talk extra"></div>', "<div class='extra talk'></div>", '<div class=talk></div>']) {
+  testFiles(`a talk row outside the rendered list fails the build: ${row}`,
+    { 'index.html': originalIndexHtml.replace('<footer>', () => `${row}\n      <footer>`) },
+    1, `has ${talkBlocks.length + 1} elements with class="talk"`);
+}
+
+// B28: a row quoted in a comment is documentation, not a talk.
+testFiles('a talk row inside an HTML comment is not counted',
+  { 'index.html': originalIndexHtml.replace('<footer>', () => '<!-- <div class="talk"></div> -->\n      <footer>') },
+  0);
+
+// S52: the canonical block kept in a comment must not vouch for a live list
+// that says something else. The row count is right here, so only the
+// comparison can catch it.
+const talksListBlock = originalIndexHtml.match(/ {8}<div id="talks-list">[\s\S]*?\n {8}<\/div>/)?.[0] ?? '';
+assert.ok(talksListBlock.includes('data-youtube="rvwAlbtbtmM"'), 'fixture assumption broken: index.html has no #talks-list element eight spaces deep');
+testFiles('the rendered list inside a comment does not vouch for an edited live one',
+  { 'index.html': originalIndexHtml.replace(talksListBlock, () =>
+    `<!--\n${talksListBlock}\n-->\n${talksListBlock.replace('data-youtube="rvwAlbtbtmM"', 'data-youtube="xxxxxxxxxxx"')}`) },
+  1, TALKS_DRIFT);
 
 // Escaping has one spelling. Both halves: the escaped page passes, and the
 // same text written raw — which a browser would parse as a tag — does not.

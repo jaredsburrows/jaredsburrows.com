@@ -135,7 +135,7 @@
 
   const list = document.getElementById('talks-list') as HTMLElement;
   for (const item of list.querySelectorAll<HTMLElement>('.talk')) {
-    const row = item.querySelector('.talk-row') as HTMLElement;
+    const row = item.querySelector('.talk-row') as HTMLButtonElement;
     const panel = item.querySelector('.talk-panel') as HTMLElement;
     const body = item.querySelector('.talk-body') as HTMLElement;
     const toggle = row.querySelector('.tg') as HTMLElement;
@@ -147,6 +147,9 @@
     // hidden links and iframes out of the tab order and accessibility tree.
     row.setAttribute('aria-expanded', 'false');
     panel.inert = true;
+    // Written disabled in the markup: until this script wires it, the row is a
+    // button that does nothing, and that should not be a tab stop.
+    row.disabled = false;
 
     let loaded = false;
     row.addEventListener('click', () => {

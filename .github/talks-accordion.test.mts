@@ -52,9 +52,38 @@ const expectedEmbeds = (talk: Talk) => [
 ];
 
 const itemsOf = (document: Document) => [...document.querySelectorAll<HTMLElement>('#talks-list .talk')];
-const rowOf = (item: HTMLElement) => item.querySelector('.talk-row') as HTMLElement;
+const rowOf = (item: HTMLElement) => item.querySelector('.talk-row') as HTMLButtonElement;
 const panelOf = (item: HTMLElement) => item.querySelector('.talk-panel') as HTMLElement;
 const embedTitles = (item: HTMLElement) => [...item.querySelectorAll('iframe')].map((frame) => frame.title);
+const embedSources = (item: HTMLElement) => [...item.querySelectorAll('iframe')].map((frame) => frame.src);
+// Two talks share a title, so titles alone cannot tell one row's players from
+// another's; the ids in the frame URLs can.
+const expectedSources = (talk: Talk) => [
+  ...(talk.youtube ? [`https://www.youtube-nocookie.com/embed/${talk.youtube}`] : []),
+  ...(talk.speakerdeck ? [`https://speakerdeck.com/player/${talk.speakerdeck}`] : []),
+];
+
+// Just enough CSS reading for the two states no script is there to assert:
+// what one selector declares, outside every @media block or inside the
+// narrow-screen one. A later rule for the same selector wins, as in a browser.
+const NARROW = '(max-width: 560px)';
+const declared = (css: string, selector: string, property: string, media?: string): string | undefined => {
+  let value: string | undefined;
+  const scope = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const mediaBlock = /@media\s*([^{]+?)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g;
+  const rules = media === undefined
+    ? scope.replace(mediaBlock, '')
+    : [...scope.matchAll(mediaBlock)].filter(([, query]) => query === media).map(([, , inner]) => inner).join('\n');
+  for (const [, selectors, body] of rules.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!selectors.split(',').some((one) => one.trim() === selector)) continue;
+    for (const declaration of body.split(';')) {
+      const [name, ...rest] = declaration.split(':');
+      if (name.trim() === property) value = rest.join(':').trim();
+    }
+  }
+  return value;
+};
+const homeCss = read('static/css/home.css');
 
 // --- Scripting off.
 test('with scripting off, every talk is in the markup, newest first, and readable', () => {
@@ -86,7 +115,26 @@ test('with scripting off, every talk is in the markup, newest first, and readabl
     // script is there to change.
     assert.equal(panelOf(item).hasAttribute('inert'), false, `${name}: panel is inert in the markup`);
     assert.equal(rowOf(item).hasAttribute('aria-expanded'), false, `${name}: row claims to be expandable in the markup`);
+    // A button that does nothing must not be a tab stop.
+    assert.equal(rowOf(item).disabled, true, `${name}: row is an operable button in the markup, with nothing to operate it`);
   });
+});
+
+test('with scripting off, every slides and video link says which talk it belongs to', () => {
+  const { document } = new JSDOM(read('index.html'), { url: `${SITE_ORIGIN}/` }).window;
+  const names: string[] = [];
+  itemsOf(document).forEach((item, index) => {
+    const talk = newestFirst[index];
+    for (const link of item.querySelectorAll('noscript a')) {
+      const visible = (link.textContent ?? '').replace('↗', '').trim();
+      const name = link.getAttribute('aria-label') ?? '';
+      // The visible word leads, so asking for the link by what it shows works.
+      assert.equal(name, `${visible}: ${talk.title}, ${talk.where}`);
+      names.push(name);
+    }
+  });
+  assert.ok(names.length > 0, 'no slides or video links found, so nothing was checked');
+  assert.equal(new Set(names).size, names.length, 'two links share an accessible name');
 });
 
 test('with scripting off, a stylesheet lays every panel open', () => {
@@ -94,8 +142,33 @@ test('with scripting off, a stylesheet lays every panel open', () => {
   // home.css collapses .talk-panel to 0fr and only a click handler opens it, so
   // without this override the abstracts are in the document and invisible.
   const overrides = [...document.querySelectorAll('head noscript style')].map((style) => style.textContent ?? '').join('\n');
-  assert.match(overrides, /\.talk-panel\s*\{[^}]*grid-template-rows:\s*1fr/,
+  assert.equal(declared(overrides, '.talk-panel', 'grid-template-rows'), '1fr',
     'index.html has no <noscript><style> opening .talk-panel — without JavaScript every abstract stays collapsed');
+
+  // The glyph promises a toggle nothing performs. Hiding it leaves its column
+  // behind, gutter included, so the row's grid has to lose that track at both
+  // widths home.css lays it out for.
+  assert.equal(declared(overrides, '.talks .tg', 'display'), 'none', 'the toggle glyph is shown with scripting off');
+  for (const media of [undefined, NARROW]) {
+    const tracks = declared(homeCss, '.talk-row', 'grid-template-columns', media)?.split(/\s+/);
+    assert.ok(tracks, `fixture assumption broken: home.css has no .talk-row columns for ${media ?? 'wide screens'}`);
+    assert.equal(declared(overrides, '.talk-row', 'grid-template-columns', media), tracks.slice(0, -1).join(' '),
+      `with scripting off, .talk-row keeps an empty column for the toggle glyph (${media ?? 'wide screens'})`);
+  }
+});
+
+// Both hold with scripting on too, which is when they matter most: home.js can
+// fail to load, and then no <noscript> override applies.
+test('home.css alone makes an unwired row look inert and its panel reachable', () => {
+  assert.equal(declared(homeCss, '.talk-row:disabled', 'cursor'), 'default');
+  assert.equal(declared(homeCss, '.talk-row:disabled', 'background'), 'none');
+  // :hover, :active and :disabled weigh the same, so only order decides.
+  for (const state of [':hover', ':active']) {
+    assert.ok(homeCss.indexOf('.talk-row:disabled {') > homeCss.indexOf(`.talk-row${state} {`),
+      `.talk-row${state} comes after .talk-row:disabled and would still highlight a dead row`);
+  }
+  assert.equal(declared(homeCss, '.talk-panel:focus-within', 'grid-template-rows'), '1fr',
+    'without home.js nothing makes the panels inert, so Tab reaches links inside a panel that stays collapsed');
 });
 
 // --- Scripting on: index.html parsed at the site origin, its own deferred
@@ -146,6 +219,7 @@ test('home.js leaves the rows in place and starts every one collapsed', async ()
   assert.equal(items.length, newestFirst.length, 'home.js changed how many talk rows the page has');
   items.forEach((item, index) => {
     assert.equal(item.querySelector('.tt')?.textContent, newestFirst[index].title, 'home.js reordered or rewrote the rows');
+    assert.equal(rowOf(item).disabled, false, 'home.js left the row disabled, so nothing can open it');
     assert.equal(rowOf(item).getAttribute('aria-expanded'), 'false');
     assert.equal(panelOf(item).inert, true, 'a collapsed panel is still reachable by keyboard and screen reader');
     assert.equal(item.classList.contains('open'), false);
@@ -167,6 +241,7 @@ test('opening a row expands it and builds its embeds, once', async () => {
     assert.equal(panelOf(item).inert, false, 'an open panel is inert, so its links and players cannot be reached');
     assert.equal(row.querySelector('.tg')?.textContent, '−');
     assert.deepEqual(embedTitles(item), expectedEmbeds(talk), `${talk.title} (${talk.date}) did not get its own embeds`);
+    assert.deepEqual(embedSources(item), expectedSources(talk), `${talk.title} (${talk.date}) plays another talk's slides or video`);
 
     // Close and reopen: the players are kept, not rebuilt beside themselves.
     row.click();
@@ -194,6 +269,16 @@ test('opening one row closes the row that was open', async () => {
   assert.equal(rowOf(first).getAttribute('aria-expanded'), 'false');
   assert.equal(panelOf(first).inert, true);
   assert.equal(rowOf(first).querySelector('.tg')?.textContent, '+');
+});
+
+test('without home.js the rows stay disabled and the panels stay reachable', async () => {
+  const page = await mount({ missing: ['/static/js/home.js'] });
+  const items = itemsOf(page.document);
+  assert.equal(items.length, newestFirst.length);
+  for (const item of items) {
+    assert.equal(rowOf(item).disabled, true, 'a row nothing wired is an operable button');
+    assert.equal(panelOf(item).hasAttribute('inert'), false);
+  }
 });
 
 // The rows used to be built FROM window.TALKS, so a talks.js that failed to
