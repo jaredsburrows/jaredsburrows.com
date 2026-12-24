@@ -561,16 +561,18 @@ for (const [file, html, pathname] of INDEXABLE_PAGES) {
     continue;
   }
   const { target } = resolved;
-  if (!fs.statSync(target, { throwIfNoEntry: false })?.isFile()) {
-    bad(`${file} og:image is ${image}, which is not a file this site serves — a shared link would preview with no picture`);
-    continue;
-  }
   const name = path.relative(root, target);
   let size;
+  // statSync belongs in here too: throwIfNoEntry covers a missing file only,
+  // and a null byte, an over-long name or a symlink loop still throws (S53).
   try {
+    if (!fs.statSync(target, { throwIfNoEntry: false })?.isFile()) {
+      bad(`${file} og:image is ${image}, which is not a file this site serves — a shared link would preview with no picture`);
+      continue;
+    }
     size = imageSize(target);
   } catch (error) {
-    bad(`${file} og:image could not be read: ${messageOf(error)}`);
+    bad(`${file} og:image is ${image}, which could not be read: ${messageOf(error)}`);
     continue;
   }
   if (!size) {

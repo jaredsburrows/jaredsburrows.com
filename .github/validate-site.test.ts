@@ -2136,11 +2136,23 @@ testFiles('a percent-encoded og:image path with the right size passes',
   { 'index.html': originalIndexHtml.replaceAll(CARD_URL, ENCODED_CARD_URL) },
   0);
 
+// S53: some paths make the file system call itself throw, not answer "no such
+// file". Those are reported too, and the last invariant still runs.
+for (const [why, name] of [['a null byte', 'card.jpg%00'], ['an over-long file name', `${'x'.repeat(300)}.jpg`]] as const) {
+  const url = `https://jaredsburrows.com/static/image/${name}`;
+  testFiles(`an og:image path with ${why} is reported, not thrown`,
+    {
+      'index.html': originalIndexHtml.replaceAll(CARD_URL, url),
+      'src/worker.mts': originalWorkerSource.replace("const NOT_FOUND_PATH = '/404';", "const MISSING_PAGE = '/404';"),
+    },
+    1, [`index.html og:image is ${url}, which could not be read`, 'does not declare NOT_FOUND_PATH']);
+}
+
 // Root reads a file whatever its mode, so there is nothing to observe there.
 if (process.getuid?.() !== 0) {
   testFiles('an og:image that cannot be read is reported, not thrown',
     { [SOCIAL_CARD]: (file) => fs.chmodSync(file, 0) },
-    1, 'index.html og:image could not be read');
+    1, `index.html og:image is ${CARD_URL}, which could not be read`);
 }
 
 
