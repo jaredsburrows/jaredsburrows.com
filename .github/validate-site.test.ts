@@ -123,12 +123,14 @@ let failed = 0;
 
 // `overrides` maps a repo-relative path to the content to write over its copy,
 // or to `null` to delete it — a missing file is its own failure mode, and
-// writing empty content does not exercise it.
+// writing empty content does not exercise it. A function is handed the copy's
+// path, for a mutation that is not about content.
+type Overrides = Record<string, string | Buffer | null | ((file: string) => void)>;
 /**
  * @param overrides Repo-relative path to the content to write over its copy,
- *   or null to delete it.
+ *   null to delete it, or a function to call on it.
  */
-const runValidator = (overrides: Record<string, string | null>): { code: number, stdout: string, stderr: string } => {
+const runValidator = (overrides: Overrides): { code: number, stdout: string, stderr: string } => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'validate-site-test-'));
   try {
     for (const name of fs.readdirSync(repoRoot)) {
@@ -137,6 +139,7 @@ const runValidator = (overrides: Record<string, string | null>): { code: number,
     }
     for (const [name, content] of Object.entries(overrides)) {
       if (content === null) fs.rmSync(path.join(tmp, name), { force: true });
+      else if (typeof content === 'function') content(path.join(tmp, name));
       else fs.writeFileSync(path.join(tmp, name), content);
     }
     try {
@@ -215,12 +218,14 @@ test('no embed() call site omits the allow argument', (src) => {
 // a case proves that a later, unrelated invariant still ran (S20).
 /**
  * @param expectStderrIncludes One substring or a list of them.
+ * @param expectStderrOmits A message that must not be among the failures.
  */
 const testFiles = (
   name: string,
-  overrides: Record<string, string | null>,
+  overrides: Overrides,
   expectCode: number,
   expectStderrIncludes?: string | string[],
+  expectStderrOmits?: string,
 ) => {
   let result;
   try {
@@ -231,6 +236,8 @@ const testFiles = (
       assert.ok(result.stderr.includes(expected),
         `expected stderr to include ${JSON.stringify(expected)}\nstderr:\n${result.stderr}`);
     }
+    assert.ok(expectStderrOmits === undefined || !result.stderr.includes(expectStderrOmits),
+      `expected stderr not to include ${JSON.stringify(expectStderrOmits)}\nstderr:\n${result.stderr}`);
     console.log(`ok - ${name}`);
     passed += 1;
   } catch (error) {
@@ -515,10 +522,13 @@ testFiles('a JSON-LD image pointing at a file that does not exist fails closed',
 
 // The other half of the invariant: only SAME-origin absolute URLs name a file
 // in this tree. A third-party image URL is not a local reference and must not
-// be reported as a missing file, or the check would be unusable.
+// be reported as a missing file, or the check would be unusable. It still fails
+// as a preview image, because nothing here can measure it (S51) — a different
+// message, and the one this expects.
+const OFF_ORIGIN_IMAGE = 'which is not an absolute URL on https://jaredsburrows.com';
 testFiles('an off-origin og:image is not treated as a local file', {
   'index.html': originalIndexHtml.replace(PREVIEW_IMAGE, '$1"https://example.com/avatar.jpg"'),
-}, 0);
+}, 1, OFF_ORIGIN_IMAGE, 'references missing file');
 // --- ARD capability manifest. Two hand-maintained copies of one document at
 // two well-known paths, plus a robots.txt pointer and two head link tags. None
 // of it renders, nothing at runtime reads it, and a conforming robots parser
@@ -769,7 +779,8 @@ for (const offOrigin of [
   'https://example.com',
 ]) {
   testFiles(`an og:image of ${offOrigin}${GONE} is not treated as a local file`,
-    { 'index.html': withOgImage(`${offOrigin}${GONE}`) }, 0);
+    { 'index.html': withOgImage(`${offOrigin}${GONE}`) },
+    1, OFF_ORIGIN_IMAGE, 'references missing file');
 
   testFiles(`a JSON-LD image of ${offOrigin}${GONE} is not treated as a local file`,
     { 'index.html': withJsonLdImage(`${offOrigin}${GONE}`) }, 0);
@@ -2070,6 +2081,67 @@ testFiles('a square image under the summary card passes',
 testFiles('an og:image that is not an image fails the build',
   { 'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com/robots.txt') },
   1, 'robots.txt is not a PNG or JPEG this check can measure');
+
+// B30: the two PNG size fields sit side by side, so a non-square image is the
+// only kind that notices them swapped. The header is all the check reads.
+const pngHeader = (width: number, height: number): Buffer => {
+  const header = Buffer.alloc(33);
+  Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(header);
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(height, 20);
+  return header;
+};
+testFiles('a PNG og:image is measured width first',
+  {
+    'static/image/social-card.png': pngHeader(1200, 630),
+    'index.html': originalIndexHtml.replaceAll(CARD_URL, CARD_URL.replace('.jpg', '.png')),
+  },
+  0);
+
+testFiles('a PNG og:image of another size fails the build',
+  {
+    'static/image/social-card.png': pngHeader(1200, 600),
+    'index.html': originalIndexHtml.replaceAll(CARD_URL, CARD_URL.replace('.jpg', '.png')),
+  },
+  1, 'static/image/social-card.png is 1200×600');
+
+// S51, B18: whatever the tag names, the image is either measured or reported.
+// The last invariant in the file is broken alongside the directory case, to
+// prove that a bad image no longer takes the checks after it down.
+testFiles('an og:image that names a directory fails the build without stopping it',
+  {
+    'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com/api/'),
+    'src/worker.mts': originalWorkerSource.replace("const NOT_FOUND_PATH = '/404';", "const MISSING_PAGE = '/404';"),
+  },
+  1, ['index.html og:image is https://jaredsburrows.com/api/, which is not a file', 'does not declare NOT_FOUND_PATH']);
+
+testFiles('an og:image with a double-slash path to a missing file fails the build',
+  { 'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com//static/image/gone.jpg') },
+  1, 'index.html og:image is https://jaredsburrows.com//static/image/gone.jpg, which is not a file');
+
+testFiles('an og:image that escapes the site root fails the build',
+  { 'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com/%2e%2e%2fcard.jpg') },
+  1, 'index.html og:image is https://jaredsburrows.com/%2e%2e%2fcard.jpg, which escapes the site root');
+
+testFiles('an off-origin preview image on /api/ fails the build',
+  { 'api/index.html': originalApiHtml.replaceAll(CARD_URL, 'https://example.com/card.jpg') },
+  1, `api/index.html og:image is https://example.com/card.jpg, ${OFF_ORIGIN_IMAGE}`);
+
+const ENCODED_CARD_URL = CARD_URL.replace('social-card', 'social%2Dcard');
+testFiles('a percent-encoded og:image path is decoded and measured',
+  { 'index.html': originalIndexHtml.replaceAll(CARD_URL, ENCODED_CARD_URL).replace('<meta property="og:image:width" content="1200">', '<meta property="og:image:width" content="99">') },
+  1, 'index.html declares og:image as 99×630, but static/image/social-card.jpg is 1200×630');
+
+testFiles('a percent-encoded og:image path with the right size passes',
+  { 'index.html': originalIndexHtml.replaceAll(CARD_URL, ENCODED_CARD_URL) },
+  0);
+
+// Root reads a file whatever its mode, so there is nothing to observe there.
+if (process.getuid?.() !== 0) {
+  testFiles('an og:image that cannot be read is reported, not thrown',
+    { [SOCIAL_CARD]: (file) => fs.chmodSync(file, 0) },
+    1, 'index.html og:image could not be read');
+}
 
 
 console.log(`\n${passed} passed, ${failed} failed`);

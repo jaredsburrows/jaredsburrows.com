@@ -245,27 +245,24 @@ const SITE_ORIGIN = 'https://jaredsburrows.com';
 // https://jaredsburrows.com/../../etc/hosts to /etc/hosts on this origin and
 // gets a 404, so a check that passes it is a gate that fails open.
 /**
- * @param source File the reference was found in, for the message.
+ * Where in this tree a reference lands, without asking whether anything is
+ * there: checkLocal wants existence, the link-preview check a measurable file.
  * @param reference The href/src as written.
  * @param base Path of the page the reference was written on. A relative
  *   reference resolves against it, exactly as it does in a browser: `x.json`
  *   on /api/ is /api/x.json. Everything that is not a page is read from the
  *   site root, which is the default.
- * @returns The file the reference resolves to, or undefined when it resolves
- *   to nothing this site serves — which has then already been reported. Most
- *   callers only want the report; the agent skills check reads the file.
+ * @returns The path, or why there is none, worded to follow the reference.
  */
-const checkLocal = (source: string, reference: string, base = '/'): string | undefined => {
+const resolveLocal = (reference: string, base = '/'): { target: string } | { problem: string } => {
   let url;
   try {
     url = new URL(reference, `${SITE_ORIGIN}${base}`);
   } catch {
-    bad(`${source} references ${reference}, which is not a URL any client can resolve`);
-    return;
+    return { problem: 'which is not a URL any client can resolve' };
   }
   if (url.origin !== SITE_ORIGIN) {
-    bad(`${source} references ${reference}, which resolves to ${url.origin} — this site can only serve its own origin`);
-    return;
+    return { problem: `which resolves to ${url.origin} — this site can only serve its own origin` };
   }
   // Decode before the containment check, not after: `%2e%2e%2f` is one opaque
   // segment to the URL parser and only becomes `../` here.
@@ -273,19 +270,33 @@ const checkLocal = (source: string, reference: string, base = '/'): string | und
   try {
     pathname = decodeURIComponent(url.pathname);
   } catch {
-    bad(`${source} references ${reference}, whose path is not valid percent-encoding`);
-    return;
+    return { problem: 'whose path is not valid percent-encoding' };
   }
   const target = path.resolve(root, `.${pathname}`);
   if (target !== root && !target.startsWith(root + path.sep)) {
-    bad(`${source} references ${reference}, which escapes the site root — no client can fetch a path outside this origin`);
+    return { problem: 'which escapes the site root — no client can fetch a path outside this origin' };
+  }
+  return { target };
+};
+/**
+ * @param source File the reference was found in, for the message.
+ * @param reference The href/src as written.
+ * @param base See resolveLocal.
+ * @returns The file the reference resolves to, or undefined when it resolves
+ *   to nothing this site serves — which has then already been reported. Most
+ *   callers only want the report; the agent skills check reads the file.
+ */
+const checkLocal = (source: string, reference: string, base = '/'): string | undefined => {
+  const resolved = resolveLocal(reference, base);
+  if ('problem' in resolved) {
+    bad(`${source} references ${reference}, ${resolved.problem}`);
     return;
   }
-  if (!fs.existsSync(target)) {
+  if (!fs.existsSync(resolved.target)) {
     bad(`${source} references missing file ${reference}`);
     return;
   }
-  return target;
+  return resolved.target;
 };
 // An absolute URL back to this origin names a file in this tree just as surely
 // as a relative path does. og:image and twitter:image have to be absolute for
@@ -524,7 +535,7 @@ const imageSize = (file: string): { width: number, height: number } | undefined 
   return undefined;
 };
 for (const [file, html, pathname] of INDEXABLE_PAGES) {
-  const metaTags = [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<meta\b[^>]*>/gi)].map(([tag]) => tag);
+  const metaTags = startTags(html).filter((tag) => /^<meta\b/i.test(tag));
   const metaContent = (attribute: string, name: string): string | undefined => {
     const tag = metaTags.find((candidate) => attributeOf(candidate, attribute)?.toLowerCase() === name);
     return tag === undefined ? undefined : attributeOf(tag, 'content');
@@ -537,13 +548,31 @@ for (const [file, html, pathname] of INDEXABLE_PAGES) {
   if (metaContent('name', 'twitter:image') !== image) {
     bad(`${file} twitter:image is not its og:image — one picture is named in two tags and they disagree\n      og:image:      ${image}\n      twitter:image: ${metaContent('name', 'twitter:image')}`);
   }
-  // Already reported as a missing or off-origin file by the reference check
-  // above when this comes back undefined; there is then nothing to measure.
+  // Measured or reported, never skipped: the reference check above passes over
+  // an off-origin URL, and it takes a directory for a file (S51).
   const reference = sameOriginPath(image);
-  const target = reference === undefined ? undefined : path.resolve(root, `.${new URL(reference, `${SITE_ORIGIN}/`).pathname}`);
-  if (target === undefined || !target.startsWith(root + path.sep) || !fs.existsSync(target)) continue;
+  if (reference === undefined) {
+    bad(`${file} og:image is ${image}, which is not an absolute URL on ${SITE_ORIGIN} — a scraper needs an absolute URL, and this check can only measure a file in this tree`);
+    continue;
+  }
+  const resolved = resolveLocal(reference);
+  if ('problem' in resolved) {
+    bad(`${file} og:image is ${image}, ${resolved.problem}`);
+    continue;
+  }
+  const { target } = resolved;
+  if (!fs.statSync(target, { throwIfNoEntry: false })?.isFile()) {
+    bad(`${file} og:image is ${image}, which is not a file this site serves — a shared link would preview with no picture`);
+    continue;
+  }
   const name = path.relative(root, target);
-  const size = imageSize(target);
+  let size;
+  try {
+    size = imageSize(target);
+  } catch (error) {
+    bad(`${file} og:image could not be read: ${messageOf(error)}`);
+    continue;
+  }
   if (!size) {
     bad(`${file} og:image is ${image}, but ${name} is not a PNG or JPEG this check can measure — a link preview needs a raster image`);
     continue;
