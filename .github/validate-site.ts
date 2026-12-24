@@ -495,6 +495,68 @@ for (const loc of sitemapLocs) {
   }
 }
 
+// --- The link-preview image is what its tags say it is. og:image:width and
+// og:image:height exist so a scraper can lay a preview out before it has
+// fetched the image, which means a wrong pair is believed; twitter:image is
+// the same picture for the one consumer that reads its own tag first; and
+// summary_large_image is a wide layout, so an image that is not wide gets
+// cropped or demoted to the small card. All of it is hand-written next to a
+// binary nobody opens, so the file is measured here instead.
+/** Pixel size of a PNG or JPEG from its header, or undefined for anything else. */
+const imageSize = (file: string): { width: number, height: number } | undefined => {
+  const data = fs.readFileSync(file);
+  // PNG: an 8-byte signature, then IHDR, whose first two fields are the size.
+  if (data.length >= 24 && data.readUInt32BE(0) === 0x89504e47) {
+    return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
+  }
+  // JPEG: a run of length-prefixed segments. The frame header (SOF0-SOF15,
+  // less the three codes in that range that are not frames) carries the size.
+  if (data.length >= 4 && data.readUInt16BE(0) === 0xffd8) {
+    let offset = 2;
+    while (offset + 9 <= data.length && data[offset] === 0xff) {
+      const marker = data[offset + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        return { height: data.readUInt16BE(offset + 5), width: data.readUInt16BE(offset + 7) };
+      }
+      offset += 2 + data.readUInt16BE(offset + 2);
+    }
+  }
+  return undefined;
+};
+for (const [file, html, pathname] of INDEXABLE_PAGES) {
+  const metaTags = [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<meta\b[^>]*>/gi)].map(([tag]) => tag);
+  const metaContent = (attribute: string, name: string): string | undefined => {
+    const tag = metaTags.find((candidate) => attributeOf(candidate, attribute)?.toLowerCase() === name);
+    return tag === undefined ? undefined : attributeOf(tag, 'content');
+  };
+  const image = metaContent('property', 'og:image');
+  if (image === undefined) {
+    bad(`${file} has no og:image — a shared link to ${SITE_ORIGIN}${pathname} previews with no picture`);
+    continue;
+  }
+  if (metaContent('name', 'twitter:image') !== image) {
+    bad(`${file} twitter:image is not its og:image — one picture is named in two tags and they disagree\n      og:image:      ${image}\n      twitter:image: ${metaContent('name', 'twitter:image')}`);
+  }
+  // Already reported as a missing or off-origin file by the reference check
+  // above when this comes back undefined; there is then nothing to measure.
+  const reference = sameOriginPath(image);
+  const target = reference === undefined ? undefined : path.resolve(root, `.${new URL(reference, `${SITE_ORIGIN}/`).pathname}`);
+  if (target === undefined || !target.startsWith(root + path.sep) || !fs.existsSync(target)) continue;
+  const name = path.relative(root, target);
+  const size = imageSize(target);
+  if (!size) {
+    bad(`${file} og:image is ${image}, but ${name} is not a PNG or JPEG this check can measure — a link preview needs a raster image`);
+    continue;
+  }
+  const declared = `${metaContent('property', 'og:image:width')}×${metaContent('property', 'og:image:height')}`;
+  if (declared !== `${size.width}×${size.height}`) {
+    bad(`${file} declares og:image as ${declared}, but ${name} is ${size.width}×${size.height} — a scraper lays the preview out from the declared size before it fetches the image`);
+  }
+  if (metaContent('name', 'twitter:card') === 'summary_large_image' && size.width < size.height * 1.5) {
+    bad(`${file} asks for summary_large_image, but ${name} is ${size.width}×${size.height} — the large card is a wide frame (about 1.91:1), so this image would be cropped to fit or shown as the small card instead`);
+  }
+}
+
 // --- JSON-LD: structured data no browser renders and vnu does not read (it
 // validates the script element, never its contents), so a break shows up
 // nowhere until the search result quietly loses its rich data. One trailing
@@ -1930,4 +1992,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Social card source — jaredsburrows.com</title>
+    <meta name="robots" content="noindex">
+    <!-- The source of static/image/social-card.jpg, the 1200×630 image that
+         og:image and twitter:image point at. Not served (docs/ is in
+         .assetsignore): it is a page only so that a browser can lay it out
+         with the same fonts and colors as the site, and be photographed.
+         README, "Update the social card", has the two commands. The colors are
+         the dark half of the light-dark() tokens in static/css/home.css. -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        background: #121211;
+        color: #e8e6e1;
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .card {
+        box-sizing: border-box;
+        width: 1200px;
+        height: 630px;
+        padding: 0 104px;
+        display: flex;
+        align-items: center;
+        gap: 72px;
+      }
+
+      .avatar {
+        flex: none;
+        width: 288px;
+        height: 288px;
+        border-radius: 50%;
+        background: #2a2a28;
+        object-fit: cover;
+      }
+
+      .text {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 92px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1;
+        white-space: nowrap;
+      }
+
+      .role {
+        margin: 0;
+        font-size: 40px;
+        line-height: 1.2;
+        color: #a8a59e;
+      }
+
+      .site {
+        margin: 26px 0 0;
+        padding-top: 26px;
+        border-top: 2px solid #262521;
+        font-size: 28px;
+        color: #8b8880;
+        font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <img class="avatar" src="../static/image/avatar-460.jpg" alt="">
+      <div class="text">
+        <h1>Jared Burrows</h1>
+        <p class="role">Software Engineer</p>
+        <p class="site">jaredsburrows.com</p>
+      </div>
+    </div>
+  </body>
+</html>

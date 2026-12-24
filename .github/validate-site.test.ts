@@ -469,26 +469,41 @@ testFiles('a malformed second JSON-LD block fails closed naming block 2', {
 }, 1, 'index.html JSON-LD block 2 is not valid JSON');
 
 // --- S11: same-origin ABSOLUTE references. og:image, twitter:image and the
-// JSON-LD image must be absolute for the scrapers, and static/image/avatar-460.jpg
-// is referenced by nothing else — so before this check a rename of that file
-// left three dangling references with the build green. Image TTLs are 30 days
-// and a Cloudflare purge never reaches a browser cache, which makes the rename
-// the only cache-bust available: a half-done one is a 30-day 404.
+// JSON-LD image must be absolute for the scrapers, and the two files they name
+// are referenced by nothing else — so before this check a rename of either
+// left dangling references with the build green. Image TTLs are 30 days and a
+// Cloudflare purge never reaches a browser cache, which makes the rename the
+// only cache-bust available: a half-done one is a 30-day 404. The meta tags
+// name the wide social card and the JSON-LD names the portrait, so each file
+// gets its own rename.
 const AVATAR = 'static/image/avatar-460.jpg';
-assert.ok(originalIndexHtml.includes(`https://jaredsburrows.com/${AVATAR}`),
-  `fixture assumption broken: index.html no longer references ${AVATAR} absolutely`);
-assert.ok(!originalIndexHtml.includes(`"${AVATAR}"`),
-  `fixture assumption broken: ${AVATAR} is now referenced relatively too, so the absolute refs are no longer the only ones`);
+const SOCIAL_CARD = 'static/image/social-card.jpg';
+for (const image of [AVATAR, SOCIAL_CARD]) {
+  assert.ok(originalIndexHtml.includes(`https://jaredsburrows.com/${image}`),
+    `fixture assumption broken: index.html no longer references ${image} absolutely`);
+  assert.ok(!originalIndexHtml.includes(`"${image}"`),
+    `fixture assumption broken: ${image} is now referenced relatively too, so the absolute refs are no longer the only ones`);
+}
 
-testFiles(`renaming ${AVATAR} without updating the meta tags fails closed`, {
+testFiles(`renaming ${SOCIAL_CARD} without updating the meta tags fails closed`, {
+  [SOCIAL_CARD]: null,
+  'static/image/social-card-2.jpg': 'not really a JPEG, and existence is all that is checked',
+}, 1, `index.html references missing file /${SOCIAL_CARD}`);
+
+testFiles(`renaming ${AVATAR} without updating the JSON-LD fails closed`, {
   [AVATAR]: null,
   'static/image/avatar-461.jpg': 'not really a JPEG, and existence is all that is checked',
-}, 1, `index.html references missing file /${AVATAR}`);
+}, 1, `index.html JSON-LD block 1 references missing file /${AVATAR}`);
+
+// og:image and twitter:image name one picture and are held to each other, so
+// a fixture that moves the first moves the second with it — otherwise it trips
+// that guard instead of the reference check it is here to test.
+const PREVIEW_IMAGE = /((?:property="og:image"|name="twitter:image") content=)"[^"]+"/g;
+assert.strictEqual((originalIndexHtml.match(PREVIEW_IMAGE) ?? []).length, 2,
+  'fixture assumption broken: index.html no longer has exactly one og:image and one twitter:image');
 
 testFiles('an og:image pointing at a file that does not exist fails closed', {
-  'index.html': originalIndexHtml.replace(
-    /(property="og:image" content="https:\/\/jaredsburrows\.com)\/[^"]+"/,
-    '$1/static/image/avatar-gone.jpg"'),
+  'index.html': originalIndexHtml.replace(PREVIEW_IMAGE, '$1"https://jaredsburrows.com/static/image/avatar-gone.jpg"'),
 }, 1, 'index.html references missing file /static/image/avatar-gone.jpg');
 
 // The JSON-LD image is the same absolute URL in a place the attribute walk
@@ -502,8 +517,7 @@ testFiles('a JSON-LD image pointing at a file that does not exist fails closed',
 // in this tree. A third-party image URL is not a local reference and must not
 // be reported as a missing file, or the check would be unusable.
 testFiles('an off-origin og:image is not treated as a local file', {
-  'index.html': originalIndexHtml.replace(
-    /(property="og:image" content=)"[^"]+"/, '$1"https://example.com/avatar.jpg"'),
+  'index.html': originalIndexHtml.replace(PREVIEW_IMAGE, '$1"https://example.com/avatar.jpg"'),
 }, 0);
 // --- ARD capability manifest. Two hand-maintained copies of one document at
 // two well-known paths, plus a robots.txt pointer and two head link tags. None
@@ -715,7 +729,7 @@ testFiles('an og:image with a ../ traversal out of the repo fails closed', {
 // exit 0 before the fix, with the referenced file genuinely absent.
 const GONE = '/static/image/avatar-gone.jpg';
 const withOgImage = (value: string) =>
-  originalIndexHtml.replace(/(property="og:image" content=)"[^"]+"/, `$1"${value}"`);
+  originalIndexHtml.replace(PREVIEW_IMAGE, (_, lead) => `${lead}"${value}"`);
 const withJsonLdImage = (value: string) =>
   mutateJsonLd((body) => body.replace(/("image"\s*:\s*)"[^"]+"/, `$1"${value}"`));
 assert.notStrictEqual(withOgImage('x'), originalIndexHtml,
@@ -1996,6 +2010,66 @@ testFiles('a twitter:description that drifts from the meta description fails the
 testFiles('a missing og:description fails the build',
   { 'index.html': originalIndexHtml.replace(OG_DESCRIPTION, '') },
   1, 'index.html has 0 og:description meta elements');
+
+// --- The link-preview image is what its tags say it is. og:image:width and
+// og:image:height are how a scraper lays the preview out before it has fetched
+// the image, and summary_large_image only gets the large layout for an image
+// that is actually wide; nothing checks either against the file itself.
+const CARD_URL = 'https://jaredsburrows.com/static/image/social-card.jpg';
+const PORTRAIT_URL = 'https://jaredsburrows.com/static/image/avatar-460.jpg';
+for (const tag of [
+  `<meta property="og:image" content="${CARD_URL}">`,
+  '<meta property="og:image:width" content="1200">',
+  '<meta property="og:image:height" content="630">',
+  '<meta name="twitter:card" content="summary_large_image">',
+  `<meta name="twitter:image" content="${CARD_URL}">`,
+]) {
+  assert.ok(originalIndexHtml.includes(tag), `fixture assumption broken: index.html has no ${tag}`);
+  assert.ok(originalApiHtml.includes(tag), `fixture assumption broken: api/index.html has no ${tag}`);
+}
+
+testFiles('an og:image:width that is not the image\'s width fails the build',
+  { 'index.html': originalIndexHtml.replace('<meta property="og:image:width" content="1200">', '<meta property="og:image:width" content="1024">') },
+  1, 'index.html declares og:image as 1024×630, but static/image/social-card.jpg is 1200×630');
+
+testFiles('an og:image:height that is not the image\'s height fails the build',
+  { 'api/index.html': originalApiHtml.replace('<meta property="og:image:height" content="630">', '<meta property="og:image:height" content="600">') },
+  1, 'api/index.html declares og:image as 1200×600, but static/image/social-card.jpg is 1200×630');
+
+testFiles('an og:image with no declared size fails the build',
+  { 'index.html': originalIndexHtml.replace('<meta property="og:image:width" content="1200">\n', '') },
+  1, 'index.html declares og:image as undefined×630');
+
+testFiles('a twitter:image that is not the og:image fails the build',
+  { 'index.html': originalIndexHtml.replace(`<meta name="twitter:image" content="${CARD_URL}">`, `<meta name="twitter:image" content="${PORTRAIT_URL}">`) },
+  1, 'index.html twitter:image is not its og:image');
+
+// The large card is a wide layout. Hand it the square portrait and a platform
+// either crops the face out of it or falls back to the small card.
+testFiles('summary_large_image over a square image fails the build',
+  {
+    'index.html': originalIndexHtml
+      .replaceAll(CARD_URL, PORTRAIT_URL)
+      .replace('<meta property="og:image:width" content="1200">', '<meta property="og:image:width" content="460">')
+      .replace('<meta property="og:image:height" content="630">', '<meta property="og:image:height" content="460">'),
+  },
+  1, 'index.html asks for summary_large_image, but static/image/avatar-460.jpg is 460×460');
+
+// The same square image is fine under the small card, which is what the page
+// used before it had a wide one.
+testFiles('a square image under the summary card passes',
+  {
+    'index.html': originalIndexHtml
+      .replaceAll(CARD_URL, PORTRAIT_URL)
+      .replace('<meta property="og:image:width" content="1200">', '<meta property="og:image:width" content="460">')
+      .replace('<meta property="og:image:height" content="630">', '<meta property="og:image:height" content="460">')
+      .replace('<meta name="twitter:card" content="summary_large_image">', '<meta name="twitter:card" content="summary">'),
+  },
+  0);
+
+testFiles('an og:image that is not an image fails the build',
+  { 'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com/robots.txt') },
+  1, 'robots.txt is not a PNG or JPEG this check can measure');
 
 
 console.log(`\n${passed} passed, ${failed} failed`);

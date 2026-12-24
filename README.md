@@ -300,6 +300,38 @@ Returning visitors may see the old photo for up to 30 days (image TTL above);
 renaming the file — and its references in `index.html` and the `_headers`
 preload — busts the cache immediately if that ever matters.
 
+### Update the social card
+
+`static/image/social-card.jpg` is the 1200×630 picture a shared link previews
+with (`og:image` and `twitter:image` on both pages). Its source is
+`docs/social-card.html`: a page laid out with the site's fonts and dark-theme
+colors, never served, that exists to be photographed. Any Chromium will do:
+
+```
+chromium --headless --hide-scrollbars --force-device-scale-factor=1 \
+  --window-size=1200,630 --screenshot=/tmp/social-card.png \
+  "file://$PWD/docs/social-card.html"
+magick /tmp/social-card.png -strip -sampling-factor 4:4:4 -quality 90 static/image/social-card.jpg
+```
+
+It embeds `avatar-460.jpg`, so run it again after updating the avatar. CI
+measures the file and fails if `og:image:width` and `og:image:height` stop
+matching it, or if it stops being wide enough for `summary_large_image`.
+
+### Update the favicon
+
+`favicon.ico` holds the "JB" monogram at 16, 32 and 48 px (search engines want
+at least 48). The 16 px entry is the original bitmap, carried over untouched;
+the other two are drawn from Helvetica Bold to match it:
+
+```
+magick -size 480x480 xc:none -fill black -font Helvetica-Bold -pointsize 347 \
+  -gravity center -annotate +0+0 JB -trim +repage \
+  -background none -gravity center -extent 480x480 /tmp/jb.png
+magick "favicon.ico[0]" \( /tmp/jb.png -resize 32x32 \) \( /tmp/jb.png -resize 48x48 \) /tmp/favicon.ico
+mv /tmp/favicon.ico favicon.ico
+```
+
 License
 =======
 

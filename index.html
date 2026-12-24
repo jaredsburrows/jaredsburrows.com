@@ -71,7 +71,7 @@
       </style>
     </noscript>
     <link rel="shortcut icon" href="favicon.ico" type="image/x-icon">
-    <link rel="icon" href="favicon.ico" type="image/x-icon">
+    <link rel="icon" href="favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
     <link rel="canonical" href="https://jaredsburrows.com/">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <!-- RFC 9727 §3: the markup form of the api-catalog relation, alongside the
@@ -146,25 +146,30 @@
     <!-- End Schema Meta Data -->
 
     <!-- OpenGraph Meta - https://ogp.me/ -->
+    <!-- og:image is the 1200×630 card, not the portrait: a link preview is a
+         wide frame, and a square photo in one is either cropped or shrunk to a
+         thumbnail. The portrait stays the Person image in the JSON-LD above,
+         which is asking a different question. docs/social-card.html is the
+         card's source. -->
     <meta property="og:type" content="website">
     <meta property="og:title" content="Jared Burrows — Software Engineer">
     <meta property="og:description" content="Software engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
     <meta property="og:site_name" content="Jared Burrows">
     <meta property="og:url" content="https://jaredsburrows.com/">
-    <meta property="og:image" content="https://jaredsburrows.com/static/image/avatar-460.jpg">
-    <meta property="og:image:width" content="460">
-    <meta property="og:image:height" content="460">
-    <meta property="og:image:alt" content="Portrait of Jared Burrows">
+    <meta property="og:image" content="https://jaredsburrows.com/static/image/social-card.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Jared Burrows, Software Engineer — portrait beside the name and jaredsburrows.com">
     <!-- End OpenGraph Meta - https://ogp.me/ -->
 
     <!-- Twitter Meta -->
-    <meta name="twitter:card" content="summary">
+    <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:site" content="@jaredsburrows">
     <meta name="twitter:domain" content="jaredsburrows.com">
     <meta name="twitter:title" content="Jared Burrows — Software Engineer">
     <meta name="twitter:description" content="Software engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
-    <meta name="twitter:image" content="https://jaredsburrows.com/static/image/avatar-460.jpg">
-    <meta name="twitter:image:alt" content="Portrait of Jared Burrows">
+    <meta name="twitter:image" content="https://jaredsburrows.com/static/image/social-card.jpg">
+    <meta name="twitter:image:alt" content="Jared Burrows, Software Engineer — portrait beside the name and jaredsburrows.com">
     <meta name="twitter:url" content="https://jaredsburrows.com/">
     <!-- End Twitter Meta -->
   </head>
