@@ -1,17 +1,19 @@
-// Markdown content negotiation for the homepage, and the front door for the MCP
+// Markdown content negotiation for the homepage, the front door for the MCP
 // server in mcp.mts, the A2A endpoint in a2a.mts and the two OAuth endpoints
-// in oauth.mts — the five paths this site runs code on.
+// in oauth.mts, and the status of the not-found page when it is asked for by
+// name — the six paths this site runs code on.
 //
-// `assets.run_worker_first` in wrangler.jsonc scopes it to those five: every
+// `assets.run_worker_first` in wrangler.jsonc scopes it to those six: every
 // other path (CSS, JS, images, /index.md itself, /api/*, the card at
-// /mcp/server-card, /oauth/jwks.json, the 404 page) is served by Cloudflare's
-// asset router without ever invoking this script, which is both faster and
-// unbilled. Every pattern is an exact match — "/mcp" does not capture
-// "/mcp/server-card". On `/` the script asks one question — did the client name
-// `text/markdown` in `Accept`? — and answers it with either the hand-written
-// markdown twin or the ordinary HTML page. On `/mcp` it hands the request to
-// mcp.mts, on `/oauth/authorize` and `/oauth/token` to oauth.mts, and does
-// nothing else.
+// /mcp/server-card, /oauth/jwks.json, and the 404 page as served for a path
+// that does not exist) is served by Cloudflare's asset router without ever
+// invoking this script, which is both faster and unbilled. Every pattern is an
+// exact match — "/mcp" does not capture "/mcp/server-card". On `/` the script
+// asks one question — did the client name `text/markdown` in `Accept`? — and
+// answers it with either the hand-written markdown twin or the ordinary HTML
+// page. On `/mcp` it hands the request to mcp.mts, on `/oauth/authorize` and
+// `/oauth/token` to oauth.mts, on `/404` it puts a 404 on the page the asset
+// router would have served with a 200, and it does nothing else.
 //
 // `parseAccept`, `exactQuality`, `effectiveQuality`, `wantsMarkdown` and
 // `varyWithAccept` are ported from jaredsburrows/burrows.tools#279
@@ -47,6 +49,20 @@ const MARKDOWN_MEDIA_TYPE = 'text/markdown';
 
 /** The hand-written markdown twin of the homepage, served from `/` when negotiated. */
 const MARKDOWN_ASSET = '/index.md';
+
+/**
+ * The not-found page, asked for by name.
+ *
+ * The asset router serves 404.html at `/404` as an ordinary page, with a 200:
+ * to it the file is an asset like any other, and `not_found_handling:
+ * "404-page"` only decides what a path that matches nothing gets. So the one
+ * URL whose whole content is "404: Page not found" was the one URL reporting
+ * success — a soft 404, which a crawler files as a real page with nothing on
+ * it. `/404.html` and `/404/` both redirect here, so this is the only spelling
+ * that needs a route. validate-site.ts fails the build if `run_worker_first`
+ * stops sending it to this script.
+ */
+const NOT_FOUND_PATH = '/404';
 
 /**
  * What `/` is allowed to say about caching, pinned on the markdown branch below.
@@ -233,9 +249,35 @@ interface Env {
   ASSETS: { fetch: (input: Request | URL | string) => Promise<Response> };
 }
 
+/**
+ * `/404`, answered with the page the asset router serves there and the status
+ * the page describes.
+ */
+async function notFoundPage(request: Request, env: Env): Promise<Response> {
+  // Only a retrieval has a page to return. Any other method gets the asset
+  // router's own answer about that method (405), untouched — calling it a 404
+  // would tell the client the method was fine.
+  if (request.method !== 'GET' && request.method !== 'HEAD') return env.ASSETS.fetch(request);
+  // A bare subrequest: nothing the client sent rides along, so the router can
+  // only answer with the page itself. Forwarding the conditionals could turn
+  // this into a 304, which is the wrong answer twice over — it has no body to
+  // put under the 404, and it tells the client that what it holds for this URL
+  // is good.
+  const page = await env.ASSETS.fetch(new Request(request.url, { method: request.method }));
+  // Anything but the page — a redirect, an error — is the router's to report.
+  if (page.status !== 200) return page;
+  // The headers are the page's own, which is how the CSP and the rest of what
+  // `_headers` puts on every path stay on this response.
+  return new Response(request.method === 'HEAD' ? null : page.body, {
+    status: 404,
+    headers: page.headers,
+  });
+}
+
 export default {
   /**
-   * @param request Incoming request; only `/` reaches this handler.
+   * @param request Incoming request; only the paths in `run_worker_first`
+   *   reach this handler.
    */
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -252,10 +294,13 @@ export default {
     // see oauth.mts for why they exist at all. Null means "not one of mine".
     const refusal = handleOAuth(request);
     if (refusal) return refusal;
+    // The not-found page under its own name: same bytes, honest status.
+    if (url.pathname === NOT_FOUND_PATH) return notFoundPage(request, env);
     // Retrieval only: negotiating a representation is meaningless for a request
-    // that is not asking for one. `/index.html` is absent on purpose — the asset
-    // router redirects it to `/` (html_handling: auto-trailing-slash) before this
-    // script is ever invoked, so a branch for it would be unreachable code.
+    // that is not asking for one. `/index.html` is absent on purpose — it is
+    // redirected to `/` (a 301 in `_redirects`, and the asset router's own
+    // html_handling behind that) before this script is ever invoked, so a
+    // branch for it would be unreachable code.
     const negotiable = (request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/';
 
     if (negotiable && wantsMarkdown(request.headers.get('accept'))) {

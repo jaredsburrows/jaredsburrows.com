@@ -1881,6 +1881,49 @@ testFiles('an ampersand in an event link is escaped in its href',
   },
   0);
 
+// --- The file behind each canonical URL redirects to it for good. Left to
+// itself the asset router sends /index.html to / with a 307, which tells a
+// crawler to keep the old URL.
+for (const rule of ['/index.html / 301', '/api/index.html /api/ 301']) {
+  assert.ok(originalRedirects.includes(`\n${rule}\n`), `fixture assumption broken: _redirects has no "${rule}" line`);
+}
+
+testFiles('dropping the /index.html redirect fails the build',
+  { '_redirects': originalRedirects.replace('\n/index.html / 301\n', '\n') },
+  1, '_redirects has no rule for /index.html');
+
+testFiles('a temporary redirect to a canonical URL fails the build',
+  { '_redirects': originalRedirects.replace('/api/index.html /api/ 301', '/api/index.html /api/ 302') },
+  1, '_redirects sends /api/index.html to /api/ with 302');
+
+// No status is a 302 to Cloudflare, so leaving it off is the same defect.
+testFiles('a redirect with no status fails the build',
+  { '_redirects': originalRedirects.replace('/api/index.html /api/ 301', '/api/index.html /api/') },
+  1, '_redirects sends /api/index.html to /api/ with no status (a 302)');
+
+testFiles('a redirect to a page other than its own canonical URL fails the build',
+  { '_redirects': originalRedirects.replace('/api/index.html /api/ 301', '/api/index.html / 301') },
+  1, '_redirects sends /api/index.html to / with 301');
+
+// --- /404 says 404. The Worker's branch for it only runs if run_worker_first
+// sends the path there; without the route the asset router serves the
+// not-found page under a 200 again, and nothing else goes red.
+const originalWorkerSource = fs.readFileSync(path.join(repoRoot, 'src/worker.mts'), 'utf8');
+assert.ok(originalWrangler.includes(', "/404"]'), 'fixture assumption broken: run_worker_first no longer ends with "/404"');
+assert.ok(originalWorkerSource.includes("const NOT_FOUND_PATH = '/404';"), 'fixture assumption broken: src/worker.mts no longer declares NOT_FOUND_PATH as /404');
+
+testFiles('/404 left off run_worker_first fails the build',
+  { 'wrangler.jsonc': originalWrangler.replace(', "/404"]', ']') },
+  1, 'run_worker_first does not route /404 to the Worker');
+
+testFiles('a not-found path the Worker handles but nothing routes fails the build',
+  { 'src/worker.mts': originalWorkerSource.replace("const NOT_FOUND_PATH = '/404';", "const NOT_FOUND_PATH = '/not-found';") },
+  1, 'run_worker_first does not route /not-found to the Worker');
+
+testFiles('a Worker that no longer names the not-found path fails the build',
+  { 'src/worker.mts': originalWorkerSource.replace("const NOT_FOUND_PATH = '/404';", "const MISSING_PAGE = '/404';") },
+  1, 'src/worker.mts does not declare NOT_FOUND_PATH');
+
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

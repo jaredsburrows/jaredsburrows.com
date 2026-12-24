@@ -1,5 +1,6 @@
-# Consumed by Cloudflare (not served): real 301s for pre-redesign talk URLs.
-# These fire ahead of asset serving, so no file needs to exist behind them.
+# Consumed by Cloudflare (not served). Every rule here fires ahead of asset
+# serving. First, real 301s for pre-redesign talk URLs: no file needs to exist
+# behind them.
 /presentations / 301
 /presentations/ / 301
 /make-your-build-great-again / 301
@@ -8,3 +9,12 @@
 /the-road-to-single-dex/ / 301
 /the-road-to-single-dex-sf / 301
 /the-road-to-single-dex-sf/ / 301
+
+# The asset router redirects these on its own (html_handling:
+# auto-trailing-slash), but with a 307, which tells a crawler the move is
+# temporary and to keep the old URL. They are permanent: the first two are the
+# file behind the canonical URL they point at, and /api is that page without
+# its trailing slash. A rule here fires before the router's own redirect does.
+/index.html / 301
+/api/index.html /api/ 301
+/api /api/ 301
