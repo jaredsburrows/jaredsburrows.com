@@ -47,12 +47,13 @@
          follows a pending stylesheet waits for it, which would delay gtm.js. -->
     <link rel="stylesheet" href="static/css/home.css" type="text/css">
     <!-- Nothing can expand a talk without JavaScript, so there every panel is
-         laid open and the rows stop presenting themselves as controls. After
-         the stylesheet, so these win on source order alone. -->
+         laid open and the rows stop presenting themselves as controls: no
+         pointer, no hover, no toggle glyph, and no column left empty where the
+         glyph was. After the stylesheet, so these win on source order alone. -->
     <noscript>
       <style>
         .talk-panel { grid-template-rows: 1fr; }
-        .talk-row { cursor: default; }
+        .talk-row { cursor: default; grid-template-columns: 76px 1fr auto; }
         .talk-row:hover, .talk-row:active { background: none; }
         .talks .tg { display: none; }
       </style>
