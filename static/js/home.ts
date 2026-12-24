@@ -134,17 +134,21 @@
   };
 
   const list = document.getElementById('talks-list') as HTMLElement;
-  for (const item of list.querySelectorAll<HTMLElement>('.talk')) {
+  for (const [index, item] of list.querySelectorAll<HTMLElement>('.talk').entries()) {
     const row = item.querySelector('.talk-row') as HTMLButtonElement;
     const panel = item.querySelector('.talk-panel') as HTMLElement;
     const body = item.querySelector('.talk-body') as HTMLElement;
     const toggle = row.querySelector('.tg') as HTMLElement;
 
-    // Both are set here rather than written in the markup, because both are
-    // only true once this script is running: without it nothing can expand a
-    // row, and index.html lays every panel open instead. The collapse itself
-    // is visual-only (0fr rows + overflow hidden), so inert is what keeps the
-    // hidden links and iframes out of the tab order and accessibility tree.
+    // All of this is set here rather than written in the markup, because it
+    // is only true once this script is running: without it nothing can expand
+    // a row, and index.html lays every panel open instead. aria-controls tells
+    // assistive technology which element the row expands, and the id it points
+    // at exists for nothing else. The collapse itself is visual-only (0fr rows
+    // + overflow hidden), so inert is what keeps the hidden links and iframes
+    // out of the tab order and accessibility tree.
+    panel.id = `talk-panel-${index + 1}`;
+    row.setAttribute('aria-controls', panel.id);
     row.setAttribute('aria-expanded', 'false');
     panel.inert = true;
     // Written disabled in the markup: until this script wires it, the row is a

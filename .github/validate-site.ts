@@ -644,6 +644,11 @@ if (talksFromJs && talksJson && !isDeepStrictEqual(talksJson.talks, talksFromJs)
 //
 // The row button is written disabled, because nothing can operate it until
 // home.js runs. home.js enables it.
+//
+// A row is named by its content — date, title, venue — and the whitespace
+// between those elements is what keeps a screen reader from running them
+// together. The toggle glyph is aria-hidden: aria-expanded already says open
+// or closed, and "plus" on the end of every name says it again.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escapeAttribute = (text: string) => escapeText(text).replace(/"/g, '&quot;');
@@ -668,7 +673,7 @@ const renderTalk = (talk: Talk): string[] => {
     `    <time class="dt" datetime="${escapeAttribute(talk.date)}">${MONTHS[Number(month) - 1]} ${year}</time>`,
     `    <span class="tt">${escapeText(talk.title)}</span>`,
     `    <span class="vn">${escapeText(talk.where)}</span>`,
-    '    <span class="tg">+</span>',
+    '    <span class="tg" aria-hidden="true">+</span>',
     '  </button>',
     '  <div class="talk-panel">',
     '    <div class="talk-inner">',
