@@ -1371,6 +1371,40 @@ if (!fs.existsSync(authMdPath)) {
 // disagree about what they are comparing against.
 const descriptionMatch = indexHtml.match(/<meta\s+name="description"\s+content="([^"]*)"/i);
 
+// --- The description is a search snippet, and has to fit in one. A result
+// page shows roughly 160 characters and cuts the rest mid-word; this tag was
+// the whole 324-character bio until an audit pointed that out (December 2026),
+// so about half of it was never shown. The limit is a character count, which
+// is cruder than the pixel width a search engine really cuts at, and it is the
+// number every guideline is written in.
+//
+// og:description and twitter:description are the same sentence for link
+// previews. Three tags, hand-written, and nothing renders two of them side by
+// side — so they are held to the first here, the way index.md and llms.txt are
+// below. The page's bio paragraph and the JSON-LD description are NOT part of
+// this: they are the long form, and are meant to say more.
+const DESCRIPTION_LIMIT = 160;
+if (descriptionMatch) {
+  const [, description] = descriptionMatch;
+  // Counted in code points, so a character outside the BMP is one, as it is to
+  // a reader.
+  const length = [...description].length;
+  if (length > DESCRIPTION_LIMIT) {
+    bad(`index.html meta description is ${length} characters — a search result shows about ${DESCRIPTION_LIMIT} and cuts the rest, so the limit is ${DESCRIPTION_LIMIT}. Shorten it (and the copies that quote it: og:description, twitter:description, index.md, llms.txt)`);
+  }
+  const metaTags = [...indexHtml.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<meta\b[^>]*>/gi)].map(([tag]) => tag);
+  for (const [attribute, name] of [['property', 'og:description'], ['name', 'twitter:description']]) {
+    const values = metaTags
+      .filter((tag) => attributeOf(tag, attribute)?.toLowerCase() === name)
+      .map((tag) => attributeOf(tag, 'content'));
+    if (values.length !== 1) {
+      bad(`index.html has ${values.length} ${name} meta elements — it needs exactly one, repeating the meta description, or a shared link previews with no description or the wrong one`);
+    } else if (values[0] !== description) {
+      bad(`index.html ${name} is not the meta description verbatim — the same sentence is written in three tags and one copy has drifted\n      ${name}: ${values[0]}\n      description: ${description}`);
+    }
+  }
+}
+
 /**
  * The blockquote directly under a markdown document's H1, one array entry per
  * line, normalized the way Markdown itself renders it: the `> ` marker comes
@@ -1886,4 +1920,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
