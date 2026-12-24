@@ -319,6 +319,8 @@ nav .ar {
 .talks-api {
   margin: 14px 0 0;
   font-size: 13px;
+  /* Wraps to a second line on a 375px screen, as nav .d does. */
+  line-height: 1.45;
   color: var(--text-4);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 }

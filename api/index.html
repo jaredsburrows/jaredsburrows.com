@@ -41,11 +41,17 @@
       /* home.css styles links only where the homepage has them (.meta, the
          talk panels, the footer), so the ones in this page's prose fell
          through to the browser default: blue, and visited purple on the dark
-         background. Same three declarations as those rules. */
+         background. Same three declarations as those rules, except that a
+         link inside a sentence gets a full-strength underline: its color is
+         too close to the text around it to mark it as a link alone, and the
+         homepage's quiet underline is no stronger. */
       .api a {
         color: var(--link);
         text-decoration: none;
         border-bottom: 1px solid var(--link-underline);
+      }
+      .api p a {
+        border-bottom-color: currentColor;
       }
       .api pre {
         overflow-x: auto;

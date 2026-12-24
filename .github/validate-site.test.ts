@@ -1703,6 +1703,52 @@ testFiles('a sitemap entry with no canonical page behind it fails the build',
   { 'sitemap.xml': originalSitemap.replace('<loc>https://jaredsburrows.com/api/</loc>', '<loc>https://jaredsburrows.com/api/</loc><loc>https://jaredsburrows.com/talks/</loc>') },
   1, 'sitemap.xml lists https://jaredsburrows.com/talks/');
 
+// B21: HTML lets an attribute be single-quoted or bare, and a crawler reads
+// all three spellings, so a second tag must not hide behind its quoting.
+for (const [spelling, canonical, ogUrl] of [
+  ['single-quoted', "<link rel='canonical' href='https://jaredsburrows.com/'>", "<meta property='og:url' content='https://jaredsburrows.com/'>"],
+  ['unquoted', '<link rel=canonical href=https://jaredsburrows.com/>', '<meta property=og:url content=https://jaredsburrows.com/>'],
+]) {
+  testFiles(`a second canonical that is ${spelling} fails the build`,
+    { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `${canonical}\n    ${API_CANONICAL}`) },
+    1, 'api/index.html has 2 <link rel="canonical"> elements');
+  testFiles(`a second og:url that is ${spelling} fails the build`,
+    { 'api/index.html': originalApiHtml.replace(API_OG_URL, `${ogUrl}\n    ${API_OG_URL}`) },
+    1, 'api/index.html has 2 og:url meta elements');
+}
+
+testFiles('a lone canonical in single quotes is still the canonical',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, "<link rel='canonical' href='https://jaredsburrows.com/api/'>") },
+  0);
+
+// The other side of reading bare attributes: text inside a quoted value is not
+// an attribute, whatever it looks like, and a `>` there does not end the tag.
+testFiles('an attribute quoted inside another attribute is not counted',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `<meta name="note" content="a > b rel=canonical property=og:url">\n    ${API_CANONICAL}`) },
+  0);
+
+// B22: an entry inside an XML comment is not in the sitemap.
+testFiles('a sitemap entry that exists only inside an XML comment does not count',
+  { 'sitemap.xml': originalSitemap.replace(/<url>\s*<loc>https:\/\/jaredsburrows\.com\/api\/<\/loc>[\s\S]*?<\/url>/, (entry) => `<!-- ${entry} -->`) },
+  1, 'sitemap.xml does not list https://jaredsburrows.com/api/');
+
+// B23: 404.html is served for any missing path, so a relative reference that
+// resolves at /gone is broken at /a/b/gone.
+const originalNotFoundHtml = fs.readFileSync(path.join(repoRoot, '404.html'), 'utf8');
+for (const [spelling, attribute] of [
+  ['double-quoted', 'href="static/css/home.css"'],
+  ['single-quoted', "href='static/css/home.css'"],
+  ['dot-relative', 'href="./static/css/home.css"'],
+]) {
+  testFiles(`a relative reference on the 404 page fails the build (${spelling})`,
+    { '404.html': originalNotFoundHtml.replace('href="/static/css/home.css"', attribute) },
+    1, '404.html is served at any depth');
+}
+
+testFiles('absolute, fragment and root-relative references on the 404 page pass',
+  { '404.html': originalNotFoundHtml.replace('<a href="/">', '<a href="https://jaredsburrows.com/api/">API</a> <a href="#top">top</a> <a href="/">') },
+  0);
+
 // --- /api/ is a page like the other two, so its references are checked like
 // theirs. Relative ones resolve against /api/, not the site root.
 testFiles('the /api/ page referencing a missing stylesheet fails the build',

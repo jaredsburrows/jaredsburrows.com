@@ -367,10 +367,27 @@ const checkSameOriginUrls = (source: string, value: unknown) => {
     }
   }
 };
+/** HTML or XML with its comments removed: a tag quoted in one is prose. */
+const withoutComments = (markup: string): string => markup.replace(/<!--[\s\S]*?-->/g, '');
+/** Every start tag outside a comment. A `>` in a quoted value does not end one. */
+const startTags = (html: string): string[] =>
+  [...withoutComments(html).matchAll(/<[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/gi)].map(([tag]) => tag);
+/**
+ * The value of one attribute in a start tag, or undefined. Reads all three
+ * spellings HTML allows — "double", 'single' and bare — and walks the tag one
+ * attribute at a time, so text inside a quoted value is never taken for one.
+ */
+const attributeOf = (tag: string, name: string): string | undefined => {
+  const attributes = tag.replace(/^<[^\s/>]+/, '').matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g);
+  for (const [, key, double, single, bare] of attributes) {
+    if (key.toLowerCase() === name) return double ?? single ?? bare;
+  }
+  return undefined;
+};
 // Each page with the path it is served at, which is what its relative
 // references resolve against. 404.html is served for any missing path, at any
-// depth, so it has no base of its own and may only use root-relative ones —
-// which is what resolving it against / amounts to.
+// depth, so it has no base of its own; the check after this loop holds it to
+// references that need none.
 for (const [file, html, base] of [
   ['index.html', indexHtml, '/'],
   ['404.html', notFoundHtml, '/'],
@@ -383,6 +400,15 @@ for (const [file, html, base] of [
     const reference = sameOriginPath(value) ?? (attribute === 'content' ? undefined : value);
     if (reference === undefined || /^(https?:|mailto:|#|data:)/.test(reference) || reference === '/') continue;
     checkLocal(file, reference, base);
+  }
+}
+// A relative reference on 404.html resolves against whatever URL was missing:
+// href="static/css/home.css" loads at /gone and is itself a 404 at /a/b.
+for (const tag of startTags(notFoundHtml)) {
+  for (const attribute of ['src', 'href']) {
+    const value = attributeOf(tag, attribute);
+    if (value === undefined || /^(?:[a-z][a-z0-9+.-]*:|[\\/#])/i.test(value)) continue;
+    bad(`404.html is served at any depth, so its ${attribute} ${JSON.stringify(value)} resolves against the missing URL and breaks below the root — write it root-relative, starting with /`);
   }
 }
 for (const [, reference] of headers.matchAll(/Link:\s*<([^>]+)>/g)) {
@@ -404,13 +430,10 @@ const INDEXABLE_PAGES: Array<[file: string, html: string, pathname: string]> = [
   ['index.html', indexHtml, '/'],
   ['api/index.html', apiHtml, '/api/'],
 ];
-/** The value of one attribute in a start tag as written, or undefined. */
-const attributeOf = (tag: string, name: string): string | undefined =>
-  new RegExp(`\\s${name}="([^"]*)"`, 'i').exec(tag)?.[1];
-const sitemapLocs = [...sitemapXml.matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) => loc.trim());
+const sitemapLocs = [...withoutComments(sitemapXml).matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) => loc.trim());
 for (const [file, html, pathname] of INDEXABLE_PAGES) {
   const expected = `${SITE_ORIGIN}${pathname}`;
-  const tags = [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(?:link|meta)\b[^>]*>/gi)].map(([tag]) => tag);
+  const tags = startTags(html);
   const canonicals = tags
     .filter((tag) => /^<link\b/i.test(tag) && attributeOf(tag, 'rel')?.toLowerCase() === 'canonical')
     .map((tag) => attributeOf(tag, 'href'));
