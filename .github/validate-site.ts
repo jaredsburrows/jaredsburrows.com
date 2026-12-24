@@ -367,8 +367,40 @@ const checkSameOriginUrls = (source: string, value: unknown) => {
     }
   }
 };
+/**
+ * Splits comments from markup in one left-to-right pass, as a browser reads
+ * them: a comment ends at the first `-->`, and one that never ends takes the
+ * rest of the document with it. One pass on purpose — a second would delete
+ * markup a browser renders (S55).
+ */
+const scanComments = (markup: string): { text: string, unterminated: boolean } => {
+  let text = '';
+  let position = 0;
+  for (;;) {
+    const open = markup.indexOf('<!--', position);
+    if (open === -1) return { text: text + markup.slice(position), unterminated: false };
+    text += markup.slice(position, open);
+    const close = markup.indexOf('-->', open + 4);
+    if (close === -1) return { text, unterminated: true };
+    position = close + 3;
+  }
+};
 /** HTML or XML with its comments removed: a tag quoted in one is prose. */
-const withoutComments = (markup: string): string => markup.replace(/<!--[\s\S]*?-->/g, '');
+const withoutComments = (markup: string): string => scanComments(markup).text;
+// Every check below that skips comments relies on that split being the one a
+// browser makes. Where it might not be, the file fails here, once, rather than
+// each check reading something other than the page.
+for (const [file, markup] of [
+  ['index.html', indexHtml],
+  ['404.html', notFoundHtml],
+  ['api/index.html', apiHtml],
+  ['sitemap.xml', sitemapXml],
+]) {
+  const { text, unterminated } = scanComments(markup);
+  if (unterminated || text.includes('<!--')) {
+    bad(`${file} has nested, overlapping or unterminated comment markers, which this check cannot read — rewrite the comment so that each <!-- has its own -->`);
+  }
+}
 /** Every start tag outside a comment. A `>` in a quoted value does not end one. */
 const startTags = (html: string): string[] =>
   [...withoutComments(html).matchAll(/<[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/gi)].map(([tag]) => tag);

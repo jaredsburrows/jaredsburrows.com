@@ -1732,6 +1732,29 @@ testFiles('a sitemap entry that exists only inside an XML comment does not count
   { 'sitemap.xml': originalSitemap.replace(/<url>\s*<loc>https:\/\/jaredsburrows\.com\/api\/<\/loc>[\s\S]*?<\/url>/, (entry) => `<!-- ${entry} -->`) },
   1, 'sitemap.xml does not list https://jaredsburrows.com/api/');
 
+// S55: removing one comment can leave the halves of another marker touching, and
+// an unterminated comment hides the rest of the page. Neither can be read with
+// confidence, so each fails on its own account, once per file. Ordinary
+// comments pass: index.html is full of them, and the unmodified tree is clean.
+const COMMENT_MARKERS = 'has nested, overlapping or unterminated comment markers';
+for (const [why, overrides, file] of [
+  ['overlapping markers in a page',
+    { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `${API_CANONICAL}\n    <!-<!-- x -->- <link rel="canonical" href="https://jaredsburrows.com/"> -->`) },
+    'api/index.html'],
+  ['an unterminated comment near the end of a page',
+    { 'api/index.html': originalApiHtml.replace('</body>', '<!-- never closed\n  </body>') },
+    'api/index.html'],
+  ['an unterminated comment in sitemap.xml',
+    { 'sitemap.xml': originalSitemap.replace('</urlset>', '<!-- never closed\n</urlset>') },
+    'sitemap.xml'],
+] as Array<[string, Record<string, string>, string]>) {
+  testFiles(`${why} fails the build`, overrides, 1, `${file} ${COMMENT_MARKERS}`);
+}
+
+testFiles('several comments on one line, one quoting an opening marker, still pass',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `<!-- a --><!-- b <!-- c -->${API_CANONICAL}<!---->`) },
+  0);
+
 // B23: 404.html is served for any missing path, so a relative reference that
 // resolves at /gone is broken at /a/b/gone.
 const originalNotFoundHtml = fs.readFileSync(path.join(repoRoot, '404.html'), 'utf8');
