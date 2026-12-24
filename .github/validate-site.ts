@@ -1383,24 +1383,34 @@ const descriptionMatch = indexHtml.match(/<meta\s+name="description"\s+content="
 // side — so they are held to the first here, the way index.md and llms.txt are
 // below. The page's bio paragraph and the JSON-LD description are NOT part of
 // this: they are the long form, and are meant to say more.
+//
+// Every page in INDEXABLE_PAGES has a search result, so every one is held to
+// both rules; index.md and llms.txt quote only the homepage's.
 const DESCRIPTION_LIMIT = 160;
-if (descriptionMatch) {
-  const [, description] = descriptionMatch;
+for (const [file, html] of INDEXABLE_PAGES) {
+  const metaTags = startTags(html).filter((tag) => /^<meta\b/i.test(tag));
+  const contentsOf = (attribute: string, name: string) => metaTags
+    .filter((tag) => attributeOf(tag, attribute)?.toLowerCase() === name)
+    .map((tag) => attributeOf(tag, 'content') ?? '');
+  const descriptions = contentsOf('name', 'description');
+  if (descriptions.length !== 1) {
+    bad(`${file} has ${descriptions.length} meta description elements — it needs exactly one, or a search engine writes the snippet itself`);
+    continue;
+  }
+  const [description] = descriptions;
   // Counted in code points, so a character outside the BMP is one, as it is to
   // a reader.
   const length = [...description].length;
   if (length > DESCRIPTION_LIMIT) {
-    bad(`index.html meta description is ${length} characters — a search result shows about ${DESCRIPTION_LIMIT} and cuts the rest, so the limit is ${DESCRIPTION_LIMIT}. Shorten it (and the copies that quote it: og:description, twitter:description, index.md, llms.txt)`);
+    const copies = ['og:description', 'twitter:description', ...(file === 'index.html' ? ['index.md', 'llms.txt'] : [])];
+    bad(`${file} meta description is ${length} characters — a search result shows about ${DESCRIPTION_LIMIT} and cuts the rest, so the limit is ${DESCRIPTION_LIMIT}. Shorten it (and the copies that quote it: ${copies.join(', ')})`);
   }
-  const metaTags = [...indexHtml.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<meta\b[^>]*>/gi)].map(([tag]) => tag);
   for (const [attribute, name] of [['property', 'og:description'], ['name', 'twitter:description']]) {
-    const values = metaTags
-      .filter((tag) => attributeOf(tag, attribute)?.toLowerCase() === name)
-      .map((tag) => attributeOf(tag, 'content'));
+    const values = contentsOf(attribute, name);
     if (values.length !== 1) {
-      bad(`index.html has ${values.length} ${name} meta elements — it needs exactly one, repeating the meta description, or a shared link previews with no description or the wrong one`);
+      bad(`${file} has ${values.length} ${name} meta elements — it needs exactly one, repeating the meta description, or a shared link previews with no description or the wrong one`);
     } else if (values[0] !== description) {
-      bad(`index.html ${name} is not the meta description verbatim — the same sentence is written in three tags and one copy has drifted\n      ${name}: ${values[0]}\n      description: ${description}`);
+      bad(`${file} ${name} is not the meta description verbatim — the same sentence is written in three tags and one copy has drifted\n      ${name}: ${values[0]}\n      description: ${description}`);
     }
   }
 }

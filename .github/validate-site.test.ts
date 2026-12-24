@@ -1958,6 +1958,33 @@ testFiles('a meta description longer than a search result shows fails the build'
 testFiles('a meta description of exactly 160 characters passes',
   withDescription('x'.repeat(160)), 0);
 
+// B29: the boundary from the other side, so the limit is 160 and not "about".
+testFiles('a meta description of 161 characters fails the build',
+  withDescription('x'.repeat(161)),
+  1, 'index.html meta description is 161 characters');
+
+// SEO3: /api/ is indexed too, and its three copies are held the same way.
+const API_DESCRIPTION = originalApiHtml.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '';
+assert.strictEqual(originalApiHtml.split(`content="${API_DESCRIPTION}"`).length - 1, 3,
+  'fixture assumption broken: api/index.html no longer writes its description in exactly three tags');
+testFiles('an /api/ description of 161 characters fails the build',
+  { 'api/index.html': originalApiHtml.replaceAll(API_DESCRIPTION, 'x'.repeat(161)) },
+  1, 'api/index.html meta description is 161 characters');
+
+testFiles('an /api/ description of exactly 160 characters passes',
+  { 'api/index.html': originalApiHtml.replaceAll(API_DESCRIPTION, 'x'.repeat(160)) },
+  0);
+
+for (const [attribute, name] of [['property', 'og:description'], ['name', 'twitter:description']]) {
+  testFiles(`an /api/ ${name} that drifts from its meta description fails the build`,
+    { 'api/index.html': originalApiHtml.replace(`<meta ${attribute}="${name}" content="${API_DESCRIPTION}">`, `<meta ${attribute}="${name}" content="A JSON API.">`) },
+    1, `api/index.html ${name} is not the meta description`);
+}
+
+testFiles('an indexed page with no meta description fails the build',
+  { 'api/index.html': originalApiHtml.replace(`<meta name="description" content="${API_DESCRIPTION}">`, '') },
+  1, 'api/index.html has 0 meta description elements');
+
 testFiles('an og:description that drifts from the meta description fails the build',
   { 'index.html': originalIndexHtml.replace(OG_DESCRIPTION, '<meta property="og:description" content="Jared Burrows, software engineer.">') },
   1, 'index.html og:description is not the meta description');
