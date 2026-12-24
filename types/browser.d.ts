@@ -1,9 +1,10 @@
-// talks.js sets window.TALKS; home.js reads it. The two files are loaded as
+// talks.js sets window.TALKS; webmcp.js reads it. The two files are loaded as
 // separate classic <script defer> tags, so `window` is the interface between
-// them -- there is no import to carry the type across.
+// them -- there is no import to carry the type across. home.js no longer reads
+// it: the talks it works on are the rows in index.html.
 interface Window {
-  /** Optional because home.js guards with `?? []`: if talks.js fails to load,
-   *  the page shows its error row instead of throwing. */
+  /** Optional because webmcp.js guards with `?? []`: if talks.js fails to
+   *  load, no tool is registered instead of the script throwing. */
   TALKS?: Talk[];
 }
 

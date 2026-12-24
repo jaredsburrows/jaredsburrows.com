@@ -1786,6 +1786,71 @@ testFiles('a relative reference on /api/ that only exists at the site root fails
   { 'api/index.html': originalApiHtml.replace('href="/api/openapi.json"', 'href="robots.txt"') },
   1, 'api/index.html references missing file robots.txt');
 
+// --- Talks in the markup: index.html carries the talks as HTML, hand-written
+// like the rest of the page, and validate-site.ts renders static/js/talks.js
+// the one canonical way and requires those bytes. Until this check existed the
+// list was built in the browser, so a reader without JavaScript — and every
+// crawler that runs none — was served a page saying the list was empty.
+const TALKS_DRIFT = 'index.html: the talks list is not what static/js/talks.js renders to';
+// One talk's markup: the element opens and closes at the same indentation, and
+// everything inside it is indented further.
+const talkBlocks = originalIndexHtml.match(/\n {10}<div class="talk"[\s\S]*?\n {10}<\/div>/g) ?? [];
+assert.ok(talkBlocks.length >= 2, 'fixture assumption broken: index.html no longer has at least two talk rows, ten spaces deep');
+const [newestTalkBlock, nextTalkBlock] = talkBlocks as [string, string];
+// The same edit to the source and to its published JSON copy, so the only file
+// left stale is the markup. Edits here stay off the titles: index.md lists
+// those, and its own drift guard would fire alongside the one under test.
+const withTalkData = (from: string, to: string): Record<string, string> => {
+  for (const [name, text] of [['static/js/talks.js', originalTalksJs], ['api/talks.json', originalTalksJson]]) {
+    assert.ok(text.includes(from), `fixture assumption broken: ${name} no longer contains ${JSON.stringify(from)}`);
+  }
+  return {
+    'static/js/talks.js': originalTalksJs.replaceAll(from, () => to),
+    'api/talks.json': originalTalksJson.replaceAll(from, () => to),
+  };
+};
+
+testFiles('a talk row edited in index.html alone fails the build',
+  { 'index.html': originalIndexHtml.replace('<span class="vn">GDG SF Meetup</span>', '<span class="vn">GDG San Francisco</span>') },
+  1, TALKS_DRIFT);
+
+// The failure is also the fix: it prints the block to paste, so the row for the
+// edited talk has to be in it.
+testFiles('a talk edited in talks.js alone fails the build and prints the markup to paste',
+  withTalkData('GDG SF Meetup', 'GDG San Francisco'),
+  1, [TALKS_DRIFT, '<span class="vn">GDG San Francisco</span>']);
+
+testFiles('a talk missing from index.html fails the build',
+  { 'index.html': originalIndexHtml.replace(newestTalkBlock, '') },
+  1, [TALKS_DRIFT, `has ${talkBlocks.length - 1} elements with class="talk"`]);
+
+// Newest first is part of what the page publishes, and home.js no longer sorts.
+testFiles('talk rows out of order fail the build',
+  { 'index.html': originalIndexHtml.replace(newestTalkBlock + nextTalkBlock, () => nextTalkBlock + newestTalkBlock) },
+  1, TALKS_DRIFT);
+
+// home.js makes an accordion row of every .talk it finds, wherever it is.
+testFiles('a talk row outside the rendered list fails the build',
+  { 'index.html': originalIndexHtml.replace('<footer>', () => '<div class="talk"></div>\n      <footer>') },
+  1, `has ${talkBlocks.length + 1} elements with class="talk"`);
+
+// Escaping has one spelling. Both halves: the escaped page passes, and the
+// same text written raw — which a browser would parse as a tag — does not.
+testFiles('talk text is compared in its escaped form',
+  { ...withTalkData('Gradle Summit', 'R&D <Summit>'), 'index.html': originalIndexHtml.replaceAll('Gradle Summit', 'R&amp;D &lt;Summit&gt;') },
+  0);
+
+testFiles('unescaped talk text in index.html fails the build',
+  { ...withTalkData('Gradle Summit', 'R&D <Summit>'), 'index.html': originalIndexHtml.replaceAll('Gradle Summit', 'R&D <Summit>') },
+  1, TALKS_DRIFT);
+
+testFiles('an ampersand in an event link is escaped in its href',
+  {
+    ...withTalkData('https://summit.gradle.com/', 'https://summit.gradle.com/?a=1&b=2'),
+    'index.html': originalIndexHtml.replaceAll('https://summit.gradle.com/', 'https://summit.gradle.com/?a=1&amp;b=2'),
+  },
+  0);
+
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

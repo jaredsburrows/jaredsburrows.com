@@ -46,6 +46,17 @@
     <!-- The stylesheet stays below the analytics snippets: an inline script that
          follows a pending stylesheet waits for it, which would delay gtm.js. -->
     <link rel="stylesheet" href="static/css/home.css" type="text/css">
+    <!-- Nothing can expand a talk without JavaScript, so there every panel is
+         laid open and the rows stop presenting themselves as controls. After
+         the stylesheet, so these win on source order alone. -->
+    <noscript>
+      <style>
+        .talk-panel { grid-template-rows: 1fr; }
+        .talk-row { cursor: default; }
+        .talk-row:hover, .talk-row:active { background: none; }
+        .talks .tg { display: none; }
+      </style>
+    </noscript>
     <link rel="shortcut icon" href="favicon.ico" type="image/x-icon">
     <link rel="icon" href="favicon.ico" type="image/x-icon">
     <link rel="canonical" href="https://jaredsburrows.com/">
@@ -66,10 +77,11 @@
     <link rel="alternate" type="text/markdown" href="/index.md">
     <meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)">
-    <!-- Deferred: fetched in parallel with the page, run in order after parse
-         (talks.js defines window.TALKS for the two that follow). webmcp.js
-         registers the talks as WebMCP tools for an agent driving this tab, and
-         does nothing in a browser without document.modelContext. -->
+    <!-- Deferred: fetched in parallel with the page, run in order after parse.
+         home.js makes the talks in the markup below an accordion and needs
+         neither of the others. talks.js defines window.TALKS for webmcp.js,
+         which registers the talks as WebMCP tools for an agent driving this
+         tab and does nothing in a browser without document.modelContext. -->
     <script src="static/js/talks.js" defer></script>
     <script src="static/js/home.js" defer></script>
     <script src="static/js/webmcp.js" defer></script>
@@ -195,11 +207,67 @@
       </nav>
       <div class="talks">
         <h2>Presentations</h2>
-        <div id="talks-list"></div>
-        <p id="talks-error" class="vn" hidden>The talks list did not load. The slides are on <a href="https://speakerdeck.com/jaredsburrows" target="_blank" rel="noopener" style="color:inherit">Speaker Deck</a>.</p>
-        <noscript>
-          <p class="vn">JavaScript is off, so the talks list is empty. The slides are on <a href="https://speakerdeck.com/jaredsburrows" target="_blank" rel="noopener" style="color:inherit">Speaker Deck</a>.</p>
-        </noscript>
+        <!-- Every talk, as markup: a reader without JavaScript and a crawler
+             that runs none both get the list. Do not edit this element by
+             hand. Edit static/js/talks.ts and run
+             `node .github/validate-site.ts`, which prints the block to paste
+             here and fails the build until the two agree. home.js only makes
+             these rows an accordion. -->
+        <div id="talks-list">
+          <div class="talk" data-speakerdeck="f87003a516e24a9fb11fcc119e535450">
+            <button class="talk-row" type="button">
+              <time class="dt" datetime="2017-11-08">Nov 2017</time>
+              <span class="tt">The Road to Single Dex</span>
+              <span class="vn">GDG SF Meetup</span>
+              <span class="tg">+</span>
+            </button>
+            <div class="talk-panel">
+              <div class="talk-inner">
+                <div class="talk-body">
+                  <p>Lean Android applications with small APK sizes and low method counts are hard to come by nowadays as some of the most used libraries such as AppCompat and Play Services continue to grow in size. In an increasingly mobile first world, it is important to try and maintain a lean application in order to avoid loading extra DEX files, slowing down local development builds and increasing the size of the updates you ship to your customers.</p>
+                  <p>This talk is centered around how I was able to lower Yammer for Android’s method count down to a single DEX and will give several tips on how to help you lower the number of methods and overall APK size of your application.</p>
+                  <p class="talk-meta"><a href="https://web.archive.org/web/20230121093345/https://gdg.community.dev/events/details/google-gdg-san-francisco-presents-interns-say-hello-often-the-road-to-single-dex-lean-android-applications/" target="_blank" rel="noopener">GDG SF Meetup · San Francisco, CA, USA ↗</a></p>
+                  <noscript><p class="talk-meta"><a href="https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450" target="_blank" rel="noopener">Slides ↗</a></p></noscript>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="talk" data-youtube="rvwAlbtbtmM" data-speakerdeck="4206b3835eb141ba84cb91cb95cef7f6">
+            <button class="talk-row" type="button">
+              <time class="dt" datetime="2017-11-05">Nov 2017</time>
+              <span class="tt">Make Your Build Great Again</span>
+              <span class="vn">Droidcon</span>
+              <span class="tg">+</span>
+            </button>
+            <div class="talk-panel">
+              <div class="talk-inner">
+                <div class="talk-body">
+                  <p>Slow builds have been plaguing Android development since the very beginning, especially for large multi-dex projects. As libraries tend to grow in size and the more libraries an application consumes it will slow down the build, especially when an application goes over the multi-dex limit. Libraries aren't the only thing that can slow down the build, adding many Gradle plugins and repositories can increase the time it takes to configure the Gradle build. This talk will be centered around how I was able to decrease Yammer for Android's Gradle build times by optimizing our use of the Android Gradle plugin and the Gradle setup of our multi-project build and will give several tools and tips on how to help you profile and decrease your build times as well.</p>
+                  <p class="talk-meta"><a href="https://web.archive.org/web/20171019135514/https://sf.droidcon.com/" target="_blank" rel="noopener">Droidcon · San Francisco, CA, USA ↗</a></p>
+                  <noscript><p class="talk-meta"><a href="https://www.youtube.com/watch?v=rvwAlbtbtmM" target="_blank" rel="noopener">Video ↗</a> · <a href="https://speakerdeck.com/player/4206b3835eb141ba84cb91cb95cef7f6" target="_blank" rel="noopener">Slides ↗</a></p></noscript>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="talk" data-youtube="ZmI-NZ1akow" data-speakerdeck="f87003a516e24a9fb11fcc119e535450">
+            <button class="talk-row" type="button">
+              <time class="dt" datetime="2017-06-22">Jun 2017</time>
+              <span class="tt">The Road to Single Dex</span>
+              <span class="vn">Gradle Summit</span>
+              <span class="tg">+</span>
+            </button>
+            <div class="talk-panel">
+              <div class="talk-inner">
+                <div class="talk-body">
+                  <p>Lean Android applications with small APK sizes and low method counts are hard to come by nowadays as some of the most used libraries such as AppCompat and Play Services continue to grow in size. In an increasingly mobile first world, it is important to try and maintain a lean application in order to avoid loading extra DEX files, slowing down local development builds and increasing the size of the updates you ship to your customers.</p>
+                  <p>This talk is centered around how I was able to lower Yammer for Android’s method count down to a single DEX and will give several tips on how to help you lower the number of methods and overall APK size of your application.</p>
+                  <p class="talk-meta"><a href="https://web.archive.org/web/20170630105307/https://summit.gradle.com/" target="_blank" rel="noopener">Gradle Summit · Palo Alto, CA, USA ↗</a></p>
+                  <noscript><p class="talk-meta"><a href="https://www.youtube.com/watch?v=ZmI-NZ1akow" target="_blank" rel="noopener">Video ↗</a> · <a href="https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450" target="_blank" rel="noopener">Slides ↗</a></p></noscript>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
         <p class="talks-api">These talks are also available as a <a href="api/">JSON API</a>.</p>
       </div>
       <footer>

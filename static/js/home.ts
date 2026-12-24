@@ -47,9 +47,12 @@
     }
   })();
 
-  // Talks — rendered from talks.js (window.TALKS), newest first.
-  // Each row expands in place; slide/video embeds load on first expand.
-  const monthYear = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  // Talks — the rows are already in index.html, where a reader without
+  // JavaScript and a crawler that runs none both find them; validate-site.ts
+  // holds that markup to talks.ts. Nothing here builds a row or reads
+  // window.TALKS. This only makes the rows an accordion: each expands in place,
+  // and its slide/video embeds are built on first expand from the ids the
+  // markup carries.
 
   // YouTube and Speaker Deck refuse to be framed by a page with a null
   // referer, which is what file:// sends — so local previews get thumbnail
@@ -106,69 +109,43 @@
     return link;
   };
 
-  const appendEmbeds = (body: HTMLElement, talk: Talk) => {
-    if (talk.youtube) {
+  /**
+   * @param title The talk's title, for the frames' accessible names.
+   * @param youtube The row's data-youtube, if the talk has a video.
+   * @param speakerdeck The row's data-speakerdeck, if the talk has slides.
+   */
+  const appendEmbeds = (body: HTMLElement, title: string, youtube?: string, speakerdeck?: string) => {
+    if (youtube) {
       body.append(LOCAL
-        ? card(`https://www.youtube.com/watch?v=${talk.youtube}`,
-               `https://img.youtube.com/vi/${talk.youtube}/hqdefault.jpg`,
+        ? card(`https://www.youtube.com/watch?v=${youtube}`,
+               `https://img.youtube.com/vi/${youtube}/hqdefault.jpg`,
                'Watch on YouTube')
-        : embed(`https://www.youtube-nocookie.com/embed/${talk.youtube}`, `${talk.title} (video)`,
+        : embed(`https://www.youtube-nocookie.com/embed/${youtube}`, `${title} (video)`,
                 'fullscreen; encrypted-media; picture-in-picture'));
     }
-    if (talk.speakerdeck) {
+    if (speakerdeck) {
       body.append(LOCAL
-        ? card(`https://speakerdeck.com/player/${talk.speakerdeck}`,
-               `https://speakerd.s3.amazonaws.com/presentations/${talk.speakerdeck}/slide_0.jpg`,
+        ? card(`https://speakerdeck.com/player/${speakerdeck}`,
+               `https://speakerd.s3.amazonaws.com/presentations/${speakerdeck}/slide_0.jpg`,
                'View slides on Speaker Deck')
-        : embed(`https://speakerdeck.com/player/${talk.speakerdeck}`, `${talk.title} (slides)`,
+        : embed(`https://speakerdeck.com/player/${speakerdeck}`, `${title} (slides)`,
                 'fullscreen'));
     }
   };
 
-  const buildBody = (talk: Talk): HTMLDivElement => {
-    const body = el('div', 'talk-body');
-    for (const text of talk.description ?? []) {
-      body.append(el('p', '', text));
-    }
-    if (talk.link) {
-      const meta = el('p', 'talk-meta');
-      const link = el('a', '', `${talk.where}${talk.location ? ` · ${talk.location}` : ''} ↗`);
-      Object.assign(link, { href: talk.link, target: '_blank', rel: 'noopener' });
-      meta.append(link);
-      body.append(meta);
-    }
-    return body;
-  };
-
-  const talks = [...(window.TALKS ?? [])].sort((a, b) => b.date.localeCompare(a.date));
-  if (!talks.length) {
-    (document.getElementById('talks-error') as HTMLElement).hidden = false;
-    return;
-  }
-
   const list = document.getElementById('talks-list') as HTMLElement;
-  const fragment = document.createDocumentFragment();
-  for (const talk of talks) {
-    const item = el('div', 'talk');
+  for (const item of list.querySelectorAll<HTMLElement>('.talk')) {
+    const row = item.querySelector('.talk-row') as HTMLElement;
+    const panel = item.querySelector('.talk-panel') as HTMLElement;
+    const body = item.querySelector('.talk-body') as HTMLElement;
+    const toggle = row.querySelector('.tg') as HTMLElement;
 
-    const row = el('button', 'talk-row');
-    row.type = 'button';
+    // Both are set here rather than written in the markup, because both are
+    // only true once this script is running: without it nothing can expand a
+    // row, and index.html lays every panel open instead. The collapse itself
+    // is visual-only (0fr rows + overflow hidden), so inert is what keeps the
+    // hidden links and iframes out of the tab order and accessibility tree.
     row.setAttribute('aria-expanded', 'false');
-    const toggle = el('span', 'tg', '+');
-    row.append(
-      el('span', 'dt', monthYear.format(new Date(talk.date))),
-      el('span', 'tt', talk.title),
-      el('span', 'vn', talk.where),
-      toggle,
-    );
-
-    const body = buildBody(talk);
-    const inner = el('div', 'talk-inner');
-    inner.append(body);
-    const panel = el('div', 'talk-panel');
-    panel.append(inner);
-    // The collapse is visual-only (0fr rows + overflow hidden), so inert keeps
-    // the hidden links/iframes out of the tab order and accessibility tree.
     panel.inert = true;
 
     let loaded = false;
@@ -189,12 +166,13 @@
       }
       if (!loaded) {
         loaded = true;
-        appendEmbeds(body, talk);
+        appendEmbeds(
+          body,
+          (row.querySelector('.tt') as HTMLElement).textContent ?? '',
+          item.dataset.youtube,
+          item.dataset.speakerdeck,
+        );
       }
     });
-
-    item.append(row, panel);
-    fragment.append(item);
   }
-  list.replaceChildren(fragment);
 })();

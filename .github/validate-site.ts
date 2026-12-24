@@ -8,6 +8,9 @@
 //   the markup loads, which blocked the Web Analytics beacon (September 2026)
 // - home.js targeting an id index.html no longer has (emptied the live
 //   Presentations section in July 2026)
+// - the talks existing only as JavaScript: index.html shipped an empty list for
+//   home.js to fill, so the no-script page said there were none (found by an
+//   audit, December 2026). They are markup now, and held to talks.js below
 // - an embed iframe built without an explicit referrerpolicy, which broke
 //   both YouTube talks with Error 153 in September 2026 — that one is now
 //   asserted against a mounted DOM in .github/embed-referrerpolicy.test.mts
@@ -617,6 +620,94 @@ try {
 const talksJson = parseJson('api/talks.json');
 if (talksFromJs && talksJson && !isDeepStrictEqual(talksJson.talks, talksFromJs)) {
   bad('api/talks.json is out of sync with static/js/talks.js — the homepage and the API would disagree about the talks');
+}
+
+// --- Talks in the markup. index.html carries every talk as HTML, so a reader
+// without JavaScript and a crawler that runs none find the list in the page.
+// It is hand-written like the rest of index.html — tsc is the only thing in
+// this repo that writes a served file — which makes it one more copy of the
+// talks, and it is kept honest the way api/talks.json and index.md are: by
+// checking it against talks.js here. The check renders talks.js the one
+// canonical way and requires those bytes in the page. Byte for byte, not
+// parsed and compared: a comparison that tolerates differences has to decide
+// which differences matter, and that is the kind of check this file has lost
+// with before. The cost is that the formatting is frozen. The failure prints
+// the block to paste, so the cost is one paste per talk.
+//
+// home.js reads this markup too, and nothing else: data-youtube and
+// data-speakerdeck are the ids it builds the players from on first expand, and
+// .tt is the title it labels them with. The <noscript> line carries the same
+// two destinations as plain links, for a browser that will never run it.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escapeAttribute = (text: string) => escapeText(text).replace(/"/g, '&quot;');
+const externalLink = (href: string, label: string) =>
+  `<a href="${escapeAttribute(href)}" target="_blank" rel="noopener">${escapeText(label)} ↗</a>`;
+/** One talk as the lines of its element, indented from its own start tag. */
+const renderTalk = (talk: Talk): string[] => {
+  const [year, month] = talk.date.split('-');
+  const embedIds = [
+    ...(talk.youtube ? [` data-youtube="${escapeAttribute(talk.youtube)}"`] : []),
+    ...(talk.speakerdeck ? [` data-speakerdeck="${escapeAttribute(talk.speakerdeck)}"`] : []),
+  ].join('');
+  const withoutScript = [
+    ...(talk.youtube ? [externalLink(`https://www.youtube.com/watch?v=${talk.youtube}`, 'Video')] : []),
+    ...(talk.speakerdeck ? [externalLink(`https://speakerdeck.com/player/${talk.speakerdeck}`, 'Slides')] : []),
+  ];
+  return [
+    `<div class="talk"${embedIds}>`,
+    '  <button class="talk-row" type="button">',
+    `    <time class="dt" datetime="${escapeAttribute(talk.date)}">${MONTHS[Number(month) - 1]} ${year}</time>`,
+    `    <span class="tt">${escapeText(talk.title)}</span>`,
+    `    <span class="vn">${escapeText(talk.where)}</span>`,
+    '    <span class="tg">+</span>',
+    '  </button>',
+    '  <div class="talk-panel">',
+    '    <div class="talk-inner">',
+    '      <div class="talk-body">',
+    ...(talk.description ?? []).map((text) => `        <p>${escapeText(text)}</p>`),
+    ...(talk.link
+      ? [`        <p class="talk-meta">${externalLink(talk.link, `${talk.where}${talk.location ? ` · ${talk.location}` : ''}`)}</p>`]
+      : []),
+    ...(withoutScript.length > 0
+      ? [`        <noscript><p class="talk-meta">${withoutScript.join(' · ')}</p></noscript>`]
+      : []),
+    '      </div>',
+    '    </div>',
+    '  </div>',
+    '</div>',
+  ];
+};
+// Where <div id="talks-list"> sits in index.html. Newest first, as the page
+// has always listed them: dates are zero-padded (validate-talks.ts), so they
+// sort as strings, and the sort is stable, so same-day talks keep file order.
+const TALKS_LIST_INDENT = ' '.repeat(8);
+const renderTalksList = (talks: Talk[]): string => [
+  '<div id="talks-list">',
+  ...[...talks].sort((a, b) => b.date.localeCompare(a.date)).flatMap(renderTalk).map((line) => `  ${line}`),
+  '</div>',
+].map((line) => `${TALKS_LIST_INDENT}${line}`).join('\n');
+
+if (Array.isArray(talksFromJs)) {
+  let rendered: string | undefined;
+  try {
+    rendered = renderTalksList(talksFromJs);
+  } catch (error) {
+    // A malformed entry is validate-talks.ts's to describe; this only has to
+    // not take every check below down with it.
+    bad(`static/js/talks.js could not be rendered as markup: ${messageOf(error)} — node .github/validate-talks.ts says which entry is malformed`);
+  }
+  if (rendered !== undefined && !indexHtml.includes(rendered)) {
+    bad(`index.html: the talks list is not what static/js/talks.js renders to — a reader without JavaScript, and every crawler that runs none, would be shown different talks from the ones the site publishes. Replace the whole <div id="talks-list"> element in index.html with exactly this:\n${rendered}`);
+  }
+  // The block above being present does not make it the only one. home.js makes
+  // an accordion row of every .talk in the list, so a stray one is a talk the
+  // site does not publish. Comments come off first: a row quoted in one is
+  // documentation.
+  const rows = (indexHtml.replace(/<!--[\s\S]*?-->/g, '').match(/\sclass="talk"/g) ?? []).length;
+  if (rows !== talksFromJs.length) {
+    bad(`index.html has ${rows} elements with class="talk", but static/js/talks.js has ${talksFromJs.length} talks — every one of them becomes an accordion row, so the page would list a talk the site does not publish, or miss one it does`);
+  }
 }
 
 const catalog = parseJson('.well-known/api-catalog');
@@ -1735,4 +1826,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax)');

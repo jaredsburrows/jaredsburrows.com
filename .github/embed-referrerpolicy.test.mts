@@ -192,17 +192,17 @@ const crossOriginIframes = () => iframes().flatMap((frame) => {
 
 // --- The page has to have actually run, or every assertion below is vacuously
 // true over an empty DOM. These are the preconditions, asserted, not assumed.
-test('the homepage mounts: its own scripts run and every talk renders a row', () => {
+test('the homepage mounts: its own scripts run and every talk has a row', () => {
   assert.deepEqual(page.failures, [], 'jsdom reported page errors');
   for (const script of ['/static/js/talks.js', '/static/js/home.js']) {
     assert.ok(page.served.includes(script), `${script} was never fetched by the page`);
   }
+  // The rows are markup now, not something home.js builds from talks.js, so
+  // this compares the page against the data rather than the script against
+  // itself. talks.js is still what the expectations below are read from.
   const talks = page.window.TALKS;
   assert.ok(Array.isArray(talks) && talks.length > 0, 'talks.js defined no window.TALKS');
-  assert.equal(page.rows.length, talks.length, 'index.html rendered a different number of talk rows than talks.js has talks');
-  const errorRow = page.document.getElementById('talks-error');
-  assert.ok(errorRow, 'index.html has no #talks-error element');
-  assert.equal(errorRow.hidden, true, 'the page fell back to its talks-error state');
+  assert.equal(page.rows.length, talks.length, 'index.html has a different number of talk rows than talks.js has talks');
 });
 
 test('expanding the accordion mounts an embed for every talk that has one', () => {

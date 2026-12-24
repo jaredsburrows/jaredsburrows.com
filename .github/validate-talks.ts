@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Validates the compiled static/js/talks.js so every entry renders correctly in
-// home.js (both are built from the .ts beside them):
-// the newest-first sort compares date strings and Intl formats them, so dates
-// must be real zero-padded YYYY-MM-DD; embed ids must look right; key typos
-// and copy-paste leftovers are rejected. node --check only catches syntax.
+// Validates the compiled static/js/talks.js so every entry renders correctly on
+// the homepage (validate-site.ts renders each one into the markup index.html
+// must carry, and home.js builds the embeds from the ids in that markup):
+// the newest-first sort compares date strings and the month is read out of
+// them, so dates must be real zero-padded YYYY-MM-DD; embed ids must look
+// right; key typos and copy-paste leftovers are rejected. node --check only
+// catches syntax.
 // Usage: node .github/validate-talks.ts [path/to/talks.js]
 'use strict';
 

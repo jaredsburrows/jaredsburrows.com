@@ -1,0 +1,216 @@
+// Behavioral invariant: the talks are in the page before any script runs, and
+// home.js turns the rows that are already there into an accordion.
+//
+// Until this file existed the list was built in the browser: index.html shipped
+// an empty <div id="talks-list">, and a reader without JavaScript — or a
+// crawler that runs none — was told the list was empty. The rows are markup
+// now, and validate-site.ts holds that markup to static/js/talks.js byte for
+// byte. What a byte comparison cannot say is whether the page WORKS, in either
+// of the two states it has to work in, so this file reads the DOM instead:
+//
+// - Scripting off. jsdom parses <noscript> the way a browser with scripting
+//   disabled does, so the page is mounted with no scripts at all and every
+//   talk has to be readable there: its title, date, venue, abstract and links,
+//   with nothing collapsed and nothing claiming to be expandable.
+// - Scripting on. The real scripts run, and the rows have to behave as the
+//   accordion always has — closed until asked, one open at a time, embeds
+//   built once on first open — with talks.js no longer in the loop at all.
+//
+// The mount is its own, like the two beside it: each was hardened against a
+// different list of defeats, and sharing one would put all of them in play.
+//
+// Run: npm ci && npm run build && node --test .github/talks-accordion.test.mts
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// jsdom is CommonJS and exposes no ESM named exports.
+import jsdom from 'jsdom';
+
+const { JSDOM, VirtualConsole, requestInterceptor } = jsdom;
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+/** @param name Path relative to the repo root. */
+const read = (name: string) => fs.readFileSync(path.join(root, name), 'utf8');
+
+const SITE_ORIGIN = 'https://jaredsburrows.com';
+
+// api/talks.json rather than talks.js: it is plain data, and validate-site.ts
+// already fails the build if the two are not deep-equal. The page lists talks
+// newest first; the stable sort keeps same-day talks in file order, as the
+// validator's renderer does.
+const talks: Talk[] = JSON.parse(read('api/talks.json')).talks;
+const newestFirst = [...talks].sort((a, b) => b.date.localeCompare(a.date));
+assert.ok(newestFirst.length > 0, 'api/talks.json lists no talks, so every test below would pass over nothing');
+
+const expectedEmbeds = (talk: Talk) => [
+  ...(talk.youtube ? [`${talk.title} (video)`] : []),
+  ...(talk.speakerdeck ? [`${talk.title} (slides)`] : []),
+];
+
+const itemsOf = (document: Document) => [...document.querySelectorAll<HTMLElement>('#talks-list .talk')];
+const rowOf = (item: HTMLElement) => item.querySelector('.talk-row') as HTMLElement;
+const panelOf = (item: HTMLElement) => item.querySelector('.talk-panel') as HTMLElement;
+const embedTitles = (item: HTMLElement) => [...item.querySelectorAll('iframe')].map((frame) => frame.title);
+
+// --- Scripting off.
+test('with scripting off, every talk is in the markup, newest first, and readable', () => {
+  const { document } = new JSDOM(read('index.html'), { url: `${SITE_ORIGIN}/` }).window;
+  const items = itemsOf(document);
+  assert.equal(items.length, newestFirst.length, 'index.html does not carry one row per talk');
+
+  items.forEach((item, index) => {
+    const talk = newestFirst[index];
+    const name = `talk ${index + 1} (${talk.title}, ${talk.date})`;
+    assert.equal(item.querySelector('.tt')?.textContent, talk.title, `${name}: title`);
+    assert.equal(item.querySelector('.vn')?.textContent, talk.where, `${name}: venue`);
+    assert.equal(item.querySelector('time')?.getAttribute('datetime'), talk.date, `${name}: machine-readable date`);
+
+    const abstract = [...item.querySelectorAll('.talk-body > p:not(.talk-meta)')].map((p) => p.textContent);
+    assert.deepEqual(abstract, talk.description ?? [], `${name}: abstract`);
+
+    // The embeds are built by script, so without one the slides and the video
+    // have to be ordinary links — which is what the <noscript> in each panel
+    // holds, and why this document is parsed with scripting off.
+    const links = [...item.querySelectorAll('.talk-body a')].map((a) => a.getAttribute('href') ?? '');
+    for (const [what, value] of [['event link', talk.link], ['video', talk.youtube], ['slides', talk.speakerdeck]]) {
+      if (value === undefined) continue;
+      assert.ok(links.some((href) => href.includes(value)), `${name}: no link to its ${what}`);
+    }
+
+    // Nothing has collapsed the panel, so nothing may hide it from a keyboard
+    // or a screen reader either, and the row must not announce a state that no
+    // script is there to change.
+    assert.equal(panelOf(item).hasAttribute('inert'), false, `${name}: panel is inert in the markup`);
+    assert.equal(rowOf(item).hasAttribute('aria-expanded'), false, `${name}: row claims to be expandable in the markup`);
+  });
+});
+
+test('with scripting off, a stylesheet lays every panel open', () => {
+  const { document } = new JSDOM(read('index.html'), { url: `${SITE_ORIGIN}/` }).window;
+  // home.css collapses .talk-panel to 0fr and only a click handler opens it, so
+  // without this override the abstracts are in the document and invisible.
+  const overrides = [...document.querySelectorAll('head noscript style')].map((style) => style.textContent ?? '').join('\n');
+  assert.match(overrides, /\.talk-panel\s*\{[^}]*grid-template-rows:\s*1fr/,
+    'index.html has no <noscript><style> opening .talk-panel — without JavaScript every abstract stays collapsed');
+});
+
+// --- Scripting on: index.html parsed at the site origin, its own deferred
+// scripts served from the working tree and run in order, everything
+// third-party answered with an empty 200. Offline and deterministic.
+const mount = async ({ missing = [] }: { missing?: string[] } = {}) => {
+  const served: string[] = [];
+  const intercept = requestInterceptor((request) => {
+    if (request.url.startsWith(`${SITE_ORIGIN}/`)) {
+      const { pathname } = new URL(request.url);
+      if (missing.includes(pathname)) return new Response('', { status: 404 });
+      let body = null;
+      try {
+        body = fs.readFileSync(path.join(root, pathname.replace(/^\/+/, '')));
+      } catch {
+        body = null;
+      }
+      if (body !== null) {
+        served.push(pathname);
+        return new Response(body, {
+          headers: { 'Content-Type': pathname.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' },
+        });
+      }
+    }
+    return new Response('', { headers: { 'Content-Type': 'text/plain' } });
+  });
+
+  const failures: string[] = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on('jsdomError', (error) => failures.push(error.message));
+
+  const dom = new JSDOM(read('index.html'), {
+    url: `${SITE_ORIGIN}/`,
+    runScripts: 'dangerously',
+    resources: { interceptors: [intercept] },
+    virtualConsole,
+  });
+  await new Promise((resolve) => dom.window.addEventListener('load', resolve, { once: true }));
+  return { window: dom.window, document: dom.window.document, served, failures };
+};
+
+test('home.js leaves the rows in place and starts every one collapsed', async () => {
+  const page = await mount();
+  assert.deepEqual(page.failures, [], 'jsdom reported page errors');
+  assert.ok(page.served.includes('/static/js/home.js'), 'home.js was never fetched by the page');
+
+  const items = itemsOf(page.document);
+  assert.equal(items.length, newestFirst.length, 'home.js changed how many talk rows the page has');
+  items.forEach((item, index) => {
+    assert.equal(item.querySelector('.tt')?.textContent, newestFirst[index].title, 'home.js reordered or rewrote the rows');
+    assert.equal(rowOf(item).getAttribute('aria-expanded'), 'false');
+    assert.equal(panelOf(item).inert, true, 'a collapsed panel is still reachable by keyboard and screen reader');
+    assert.equal(item.classList.contains('open'), false);
+  });
+  // Lazy on purpose: three YouTube and Speaker Deck players on page load is
+  // the cost the accordion exists to avoid.
+  assert.equal(page.document.querySelectorAll('#talks-list iframe').length, 0, 'an embed was built before any row was opened');
+});
+
+test('opening a row expands it and builds its embeds, once', async () => {
+  const page = await mount();
+  const items = itemsOf(page.document);
+  items.forEach((item, index) => {
+    const talk = newestFirst[index];
+    const row = rowOf(item);
+    row.click();
+    assert.equal(item.classList.contains('open'), true);
+    assert.equal(row.getAttribute('aria-expanded'), 'true');
+    assert.equal(panelOf(item).inert, false, 'an open panel is inert, so its links and players cannot be reached');
+    assert.equal(row.querySelector('.tg')?.textContent, '−');
+    assert.deepEqual(embedTitles(item), expectedEmbeds(talk), `${talk.title} (${talk.date}) did not get its own embeds`);
+
+    // Close and reopen: the players are kept, not rebuilt beside themselves.
+    row.click();
+    assert.equal(item.classList.contains('open'), false);
+    assert.equal(row.getAttribute('aria-expanded'), 'false');
+    assert.equal(panelOf(item).inert, true);
+    assert.equal(row.querySelector('.tg')?.textContent, '+');
+    row.click();
+    assert.deepEqual(embedTitles(item), expectedEmbeds(talk), 'reopening a row built its embeds a second time');
+    row.click();
+  });
+});
+
+test('opening one row closes the row that was open', async () => {
+  const page = await mount();
+  const items = itemsOf(page.document);
+  assert.ok(items.length >= 2, 'fewer than two talks, so one-at-a-time cannot be observed');
+  const [first, second] = items;
+
+  rowOf(first).click();
+  rowOf(second).click();
+
+  assert.equal(second.classList.contains('open'), true);
+  assert.equal(first.classList.contains('open'), false, 'two rows are open at once');
+  assert.equal(rowOf(first).getAttribute('aria-expanded'), 'false');
+  assert.equal(panelOf(first).inert, true);
+  assert.equal(rowOf(first).querySelector('.tg')?.textContent, '+');
+});
+
+// The rows used to be built FROM window.TALKS, so a talks.js that failed to
+// load left the section empty. Everything the accordion needs is in the markup
+// now, and a stale or missing talks.js — it is cached for an hour while the
+// HTML revalidates on every view — can no longer change what a reader sees.
+test('the accordion does not depend on talks.js', async () => {
+  const page = await mount({ missing: ['/static/js/talks.js'] });
+  assert.equal(page.window.TALKS, undefined, 'fixture assumption broken: talks.js still loaded');
+  // jsdom reports the 404 this test asked for; anything else is home.js.
+  const unexpected = page.failures.filter((message) => !message.includes('/static/js/talks.js'));
+  assert.deepEqual(unexpected, [], 'home.js threw without talks.js');
+
+  const items = itemsOf(page.document);
+  assert.equal(items.length, newestFirst.length);
+  items.forEach((item, index) => {
+    rowOf(item).click();
+    assert.deepEqual(embedTitles(item), expectedEmbeds(newestFirst[index]));
+  });
+});
