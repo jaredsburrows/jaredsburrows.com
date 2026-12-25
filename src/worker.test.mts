@@ -81,10 +81,13 @@ const stubAssets = (files: Record<string, Response>): {
   // would typecheck the Worker against a binding that does not exist.
   ASSETS: { fetch: (input: Request | URL | string) => Promise<Response> };
   requests: Request[];
+  /** What the stub was built from, so one stub can be extended into another. */
+  files: Record<string, Response>;
 } => {
   const requests: Request[] = [];
   return {
     requests,
+    files,
     ASSETS: {
       async fetch(input: Request | URL | string) {
         const request = input instanceof Request ? input : new Request(input);
@@ -349,6 +352,88 @@ test('the HTML branch keeps the cache headers the asset router gave it', async (
   // added there is validate-site.ts's half of the same invariant.
   assert.equal(response.headers.get('cache-control'), UNCACHEABLE);
 });
+// --- /404: the not-found page asked for by name. The asset router serves it
+// there as an ordinary page, with a 200, so the one URL that says "Page not
+// found" was the one that reported success.
+const NOT_FOUND_ETAG = '"404-html"';
+const notFoundAsset = () => stubAssets({
+  '/404': new Response('<!DOCTYPE html><title>404: Page not found</title>', {
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      etag: NOT_FOUND_ETAG,
+      'cross-origin-opener-policy': 'same-origin',
+    },
+  }),
+});
+
+test('/404 is answered with the not-found page under a 404 status', async () => {
+  const env = notFoundAsset();
+  const response = await worker.fetch(new Request('https://jaredsburrows.com/404'), env);
+
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.equal(response.headers.get('cross-origin-opener-policy'), 'same-origin',
+    'the headers _headers put on the page were dropped with its status');
+  assert.match(await response.text(), /404: Page not found/, 'the 404 lost the page that explains it');
+  assert.equal(response.headers.get('vary'), null, '/404 has one representation; only / varies on Accept');
+});
+
+// A 304 says "what you hold for this URL is current" — a success, with no body
+// to put under a 404. The conditionals are not forwarded, so it cannot happen.
+test('a conditional request for /404 is still answered 404, never 304', async () => {
+  const env = notFoundAsset();
+  const response = await worker.fetch(new Request('https://jaredsburrows.com/404', {
+    headers: { 'if-none-match': NOT_FOUND_ETAG, 'if-modified-since': 'Thu, 01 Jan 2026 00:00:00 GMT' },
+  }), env);
+
+  assert.equal(response.status, 404);
+  assert.match(await response.text(), /404: Page not found/);
+  const [subrequest] = env.requests;
+  assert.equal(subrequest.headers.get('if-none-match'), null);
+  assert.equal(subrequest.headers.get('if-modified-since'), null);
+});
+
+test('HEAD /404 is a 404 with no body', async () => {
+  const env = notFoundAsset();
+  const response = await worker.fetch(new Request('https://jaredsburrows.com/404', { method: 'HEAD' }), env);
+
+  assert.equal(response.status, 404);
+  assert.equal(await response.text(), '');
+  assert.equal(env.requests[0].method, 'HEAD');
+});
+
+test('/404 does not negotiate markdown', async () => {
+  const env = stubAssets({ ...notFoundAsset().files, '/index.md': MARKDOWN });
+  const response = await worker.fetch(new Request('https://jaredsburrows.com/404', {
+    headers: { accept: 'text/markdown' },
+  }), env);
+
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.deepEqual(env.requests.map((request) => new URL(request.url).pathname), ['/404']);
+});
+
+// The asset router answers a write to an asset with 405. That is its answer to
+// give: re-labelling it 404 would tell the client the method was fine.
+test('a method other than GET or HEAD on /404 is left to the asset router', async () => {
+  const env = stubAssets({ '/404': new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } }) });
+  const response = await worker.fetch(new Request('https://jaredsburrows.com/404', { method: 'POST' }), env);
+
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.get('allow'), 'GET, HEAD');
+  assert.equal(env.requests[0].method, 'POST');
+});
+
+// Anything but the page itself is not this branch's to dress up: a redirect or
+// an error from the router goes back as the router sent it.
+test('a /404 the asset router does not answer 200 is passed through unchanged', async () => {
+  const env = stubAssets({ '/404': new Response(null, { status: 307, headers: { location: '/somewhere' } }) });
+  const response = await worker.fetch(new Request('https://jaredsburrows.com/404'), env);
+
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get('location'), '/somewhere');
+});
+
 test('/mcp is handed to the MCP server, not the asset router', async () => {
   const env = homepage();
   const response = await worker.fetch(new Request('https://jaredsburrows.com/mcp', {

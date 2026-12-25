@@ -1,10 +1,10 @@
 {
-  // Static site plus one route of server code. Cloudflare serves the files in
-  // this directory from its edge; src/worker.mts runs on "/" and only "/"
-  // (assets.run_worker_first), where it answers Accept: text/markdown with the
-  // markdown twin of the homepage. Every other path is matched by the asset
-  // router before any code runs, so those requests stay unbilled — the Worker
-  // is invoked, and billed, only for the homepage.
+  // Static site plus a few routes of server code. Cloudflare serves the files
+  // in this directory from its edge; src/worker.mts runs only on the exact
+  // paths listed in assets.run_worker_first below — on "/" it answers Accept:
+  // text/markdown with the markdown twin of the homepage. Every other path is
+  // matched by the asset router before any code runs, so those requests stay
+  // unbilled — the Worker is invoked, and billed, only for the paths listed.
   "name": "jaredsburrows-com",
   "account_id": "23fd1f78e6c723b48b52bd073092907a",
   "compatibility_date": "2026-07-25",
@@ -17,15 +17,19 @@
     // the Worker reads /index.md and how everything it does not negotiate is
     // served: without this the script has no way to reach the files at all.
     "binding": "ASSETS",
-    // Five route-first patterns, all exact matches. Broadening any of them (or
+    // Six route-first patterns, all exact matches. Broadening any of them (or
     // setting this to true) would put every request for every asset through a
     // billed invocation. "/mcp" does not capture "/mcp/server-card": the card
     // is a static asset, checked under `wrangler dev`. "/a2a" is the A2A
     // endpoint /.well-known/agent-card.json names; the card stays an asset. The two "/oauth/" paths
     // are the endpoints /.well-known/oauth-authorization-server names, and
     // validate-site.ts fails the build if that document and this list disagree;
-    // "/oauth/jwks.json" beside them is a static asset and stays one.
-    "run_worker_first": ["/", "/mcp", "/a2a", "/oauth/authorize", "/oauth/token"]
+    // "/oauth/jwks.json" beside them is a static asset and stays one. "/404" is
+    // the not-found page asked for by name: the asset router serves 404.html
+    // there with a 200, and the Worker's only job on it is to say 404 instead.
+    // A path that does not exist never comes through here — not_found_handling
+    // above answers it, with the right status, without invoking anything.
+    "run_worker_first": ["/", "/mcp", "/a2a", "/oauth/authorize", "/oauth/token", "/404"]
   },
   // Observability on, as #139 set it. Both switches have to say so: wrangler's
   // normalizeObservability only fills fields that are `undefined` and the deploy

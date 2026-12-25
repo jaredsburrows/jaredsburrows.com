@@ -1836,9 +1836,54 @@ for (const line of redirects.split('\n')) {
   }
 }
 
+// --- _redirects: every other spelling of a canonical URL redirects to it for
+// good. Cloudflare's asset router sends /index.html, /index and /api to the
+// page on its own (html_handling: auto-trailing-slash), but with a 307 —
+// "temporary, keep asking for the old URL" — when the truth is that the page
+// has exactly one address. A rule in _redirects fires before the router's own,
+// and makes it a 301. The spellings are derived from INDEXABLE_PAGES, so a page
+// added there is asked for its redirects here.
+const redirectRules = redirects.split('\n')
+  .filter((line) => !/^\s*(#|$)/.test(line))
+  .map((line) => line.trim().split(/\s+/));
+for (const [file, , pathname] of INDEXABLE_PAGES) {
+  const sources = [
+    `/${file}`,
+    `/${file.replace(/\.html$/, '')}`,
+    ...(pathname === '/' ? [] : [pathname.replace(/\/$/, '')]),
+  ];
+  for (const source of sources) {
+    const rule = redirectRules.find(([from]) => from === source);
+    if (!rule) {
+      bad(`_redirects has no rule for ${source} — the asset router would redirect it to ${pathname} with a 307, which tells a crawler the move is temporary; add "${source} ${pathname} 301"`);
+    } else if (rule[1] !== pathname || rule[2] !== '301') {
+      bad(`_redirects sends ${source} to ${rule[1]} with ${rule[2] ?? 'no status (a 302)'} — it is another spelling of ${SITE_ORIGIN}${pathname} and must redirect there with a 301`);
+    }
+  }
+}
+
+// --- /404 says 404. The asset router serves 404.html at /404 as an ordinary
+// page, with a 200, and src/worker.mts exists on that path only to put the
+// right status on it. That branch is reachable only while run_worker_first
+// lists the path: drop it from wrangler.jsonc and the Worker's own tests still
+// pass, the deploy still succeeds, and the not-found page goes back to
+// reporting success.
+const notFoundRoute = (() => {
+  try {
+    return /^const NOT_FOUND_PATH = '([^']+)';$/m.exec(read('src/worker.mts'))?.[1];
+  } catch {
+    return undefined;
+  }
+})();
+if (notFoundRoute === undefined) {
+  bad('src/worker.mts does not declare NOT_FOUND_PATH — nothing puts a 404 on the not-found page when it is asked for by name, and this check has no path to look for in wrangler.jsonc');
+} else if (!workerRoutes.includes(notFoundRoute)) {
+  bad(`wrangler.jsonc run_worker_first does not route ${notFoundRoute} to the Worker — the asset router would serve the not-found page there with a 200`);
+}
+
 if (errors.length > 0) {
   console.error(`✗ ${root}:`);
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');

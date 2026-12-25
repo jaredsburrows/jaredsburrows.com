@@ -6,7 +6,7 @@ My blog, presentations, GitHub, and social links.
 [![Build](https://github.com/jaredsburrows/jaredsburrows.com/workflows/build/badge.svg)](https://github.com/jaredsburrows/jaredsburrows.com/actions)
 [![Twitter Follow](https://img.shields.io/twitter/follow/jaredsburrows.svg?style=social)](https://twitter.com/jaredsburrows)
 
-Personal website. Cloudflare Workers serves the repo from its edge; five routes — `/`, `/mcp`, `/a2a`, `/oauth/authorize` and `/oauth/token` — also run `src/worker.mts` (see "The Worker"). Everything served is a file committed here — the only compiled output is `static/js/*.js`, built from the `.ts` beside it and committed too (see "Browser scripts").
+Personal website. Cloudflare Workers serves the repo from its edge; six routes — `/`, `/mcp`, `/a2a`, `/oauth/authorize`, `/oauth/token` and `/404` — also run `src/worker.mts` (see "The Worker"). Everything served is a file committed here — the only compiled output is `static/js/*.js`, built from the `.ts` beside it and committed too (see "Browser scripts").
 
 ### Preview the website
 
@@ -226,13 +226,24 @@ that already holds the Markdown homepage gets a 304 rather than the document
 again. The two carry different ETags, so neither one's validator can ever
 produce a 304 for the other.
 
-`assets.run_worker_first` in `wrangler.jsonc` scopes it to five paths — `/`,
-`/mcp`, `/a2a`, and the two OAuth endpoints (see "OAuth metadata") — and
-`assets.binding` is what gives it `env.ASSETS.fetch`. All five are exact
+`assets.run_worker_first` in `wrangler.jsonc` scopes it to six paths — `/`,
+`/mcp`, `/a2a`, the two OAuth endpoints (see "OAuth metadata") and `/404` — and
+`assets.binding` is what gives it `env.ASSETS.fetch`. All six are exact
 matches, so `/mcp` does not capture `/mcp/server-card` and `/oauth/token` does
 not capture `/oauth/jwks.json` — both stay static assets. Every other path is matched by Cloudflare's asset router before
 any code runs, so those requests are neither slowed down nor billed as Worker
 invocations.
+
+`/404` is there for its status alone. A path that does not exist is answered by
+the asset router with `404.html` and a 404, and never reaches the Worker. But
+the router also serves that file at `/404` as an ordinary page, with a 200 — a
+page saying "Page not found" that reports success. The Worker returns the same
+page there with a 404. `/404.html` and `/404/` redirect to `/404`.
+
+`/index.html`, `/index`, `/api/index.html`, `/api/index` and `/api` are 301s in
+`_redirects`. The asset router would redirect all five itself, but with a 307,
+which tells a crawler the move is temporary. CI requires these rules for every
+page in the sitemap.
 
 `/` must never be given a cache TTL. It has two representations on one URL, and
 Cloudflare's cache keys only on the URL and `Accept-Encoding` — it ignores
