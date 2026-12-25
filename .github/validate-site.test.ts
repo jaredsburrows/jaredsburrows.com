@@ -88,7 +88,11 @@ assert.deepStrictEqual(blockAfterH1(originalLlmsTxt), SUMMARY_BLOCKQUOTE,
 // guard itself deliberately edit one side and must not use this. Replacements
 // are functions so a `$` in the text stays literal.
 const withDescription = (text: string): Record<string, string> => ({
-  'index.html': originalIndexHtml.replace(/(name="description" content=)"[^"]+"/, (_, lead) => `${lead}"${text}"`),
+  // The search snippet and the two link-preview descriptions are one sentence
+  // in three tags, held equal by the validator, so all three move together.
+  'index.html': originalIndexHtml.replace(
+    /((?:name="description"|property="og:description"|name="twitter:description") content=)"[^"]+"/g,
+    (_, lead) => `${lead}"${text}"`),
   'index.md': originalIndexMd.replace(SUMMARY_BLOCKQUOTE.join('\n'), () => `> ${text}`),
   'llms.txt': originalLlmsTxt.replace(SUMMARY_BLOCKQUOTE.join('\n'), () => `> ${text}`),
 });
@@ -1093,8 +1097,10 @@ testFiles('the unmodified TTLs on /static/* and /api/* still pass',
 // The sentence exists twice — once as the meta description, once as the twin's
 // summary — and nothing renders both, so only a comparison catches a one-sided
 // edit. Both sides are tested: either file can be the one that moves.
+assert.ok(SUMMARY_BLOCKQUOTE.join('\n').includes('mobile and cloud products'),
+  'fixture assumption broken: the summary blockquote no longer says "mobile and cloud products"');
 testFiles('editing the twin summary away from the meta description fails closed',
-  { 'index.md': originalIndexMd.replace('Android and Kotlin development', 'Android development') },
+  { 'index.md': originalIndexMd.replace('mobile and cloud products', 'mobile products') },
   1, "summary blockquote is not index.html's meta description");
 
 testFiles('editing the meta description away from the twin summary fails closed',
@@ -1935,6 +1941,61 @@ testFiles('a not-found path the Worker handles but nothing routes fails the buil
 testFiles('a Worker that no longer names the not-found path fails the build',
   { 'src/worker.mts': originalWorkerSource.replace("const NOT_FOUND_PATH = '/404';", "const MISSING_PAGE = '/404';") },
   1, 'src/worker.mts does not declare NOT_FOUND_PATH');
+
+// --- The description is a search snippet, so it has to fit in one. It used to
+// be the whole 324-character bio, of which a result page shows about half.
+const OG_DESCRIPTION = `<meta property="og:description" content="${META_DESCRIPTION}">`;
+const TWITTER_DESCRIPTION = `<meta name="twitter:description" content="${META_DESCRIPTION}">`;
+for (const tag of [OG_DESCRIPTION, TWITTER_DESCRIPTION]) {
+  assert.ok(originalIndexHtml.includes(tag), `fixture assumption broken: index.html has no ${tag}`);
+}
+assert.ok((META_DESCRIPTION as string).length <= 160, 'fixture assumption broken: the real meta description is over 160 characters');
+
+testFiles('a meta description longer than a search result shows fails the build',
+  withDescription('Software engineer. '.repeat(9).trim()),
+  1, 'index.html meta description is 170 characters');
+
+testFiles('a meta description of exactly 160 characters passes',
+  withDescription('x'.repeat(160)), 0);
+
+// B29: the boundary from the other side, so the limit is 160 and not "about".
+testFiles('a meta description of 161 characters fails the build',
+  withDescription('x'.repeat(161)),
+  1, 'index.html meta description is 161 characters');
+
+// SEO3: /api/ is indexed too, and its three copies are held the same way.
+const API_DESCRIPTION = originalApiHtml.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '';
+assert.strictEqual(originalApiHtml.split(`content="${API_DESCRIPTION}"`).length - 1, 3,
+  'fixture assumption broken: api/index.html no longer writes its description in exactly three tags');
+testFiles('an /api/ description of 161 characters fails the build',
+  { 'api/index.html': originalApiHtml.replaceAll(API_DESCRIPTION, 'x'.repeat(161)) },
+  1, 'api/index.html meta description is 161 characters');
+
+testFiles('an /api/ description of exactly 160 characters passes',
+  { 'api/index.html': originalApiHtml.replaceAll(API_DESCRIPTION, 'x'.repeat(160)) },
+  0);
+
+for (const [attribute, name] of [['property', 'og:description'], ['name', 'twitter:description']]) {
+  testFiles(`an /api/ ${name} that drifts from its meta description fails the build`,
+    { 'api/index.html': originalApiHtml.replace(`<meta ${attribute}="${name}" content="${API_DESCRIPTION}">`, `<meta ${attribute}="${name}" content="A JSON API.">`) },
+    1, `api/index.html ${name} is not the meta description`);
+}
+
+testFiles('an indexed page with no meta description fails the build',
+  { 'api/index.html': originalApiHtml.replace(`<meta name="description" content="${API_DESCRIPTION}">`, '') },
+  1, 'api/index.html has 0 meta description elements');
+
+testFiles('an og:description that drifts from the meta description fails the build',
+  { 'index.html': originalIndexHtml.replace(OG_DESCRIPTION, '<meta property="og:description" content="Jared Burrows, software engineer.">') },
+  1, 'index.html og:description is not the meta description');
+
+testFiles('a twitter:description that drifts from the meta description fails the build',
+  { 'index.html': originalIndexHtml.replace(TWITTER_DESCRIPTION, '<meta name="twitter:description" content="Jared Burrows, software engineer.">') },
+  1, 'index.html twitter:description is not the meta description');
+
+testFiles('a missing og:description fails the build',
+  { 'index.html': originalIndexHtml.replace(OG_DESCRIPTION, '') },
+  1, 'index.html has 0 og:description meta elements');
 
 
 console.log(`\n${passed} passed, ${failed} failed`);

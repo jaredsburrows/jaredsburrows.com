@@ -12,7 +12,13 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://*.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://*.googletagmanager.com https://*.google-analytics.com https://img.youtube.com https://speakerd.s3.amazonaws.com; connect-src 'self' https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://stats.g.doubleclick.net https://www.google.com https://cloudflareinsights.com https://api.github.com https://api.stackexchange.com; frame-src https://*.googletagmanager.com https://www.youtube-nocookie.com https://speakerdeck.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 
     <title>Jared Burrows — Software Engineer</title>
-    <meta name="description" content="Software engineer with 10+ years building mobile, cross-platform, and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman. I specialize in Android and Kotlin development, shipping award-winning apps used by millions. Open-source maintainer and conference speaker, including Droidcon.">
+    <!-- The search snippet, so it is cut to fit one: a result page shows about
+         160 characters, and this used to be the whole 324-character bio. It
+         is that bio's first sentence, less two words. og:description and
+         twitter:description below repeat it, index.md and llms.txt quote it,
+         and validate-site.ts holds all of them to this tag. The full bio is
+         the paragraph on the page and the description in the JSON-LD. -->
+    <meta name="description" content="Software engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
     <link rel="preload" href="static/image/avatar.webp" as="image" fetchpriority="high">
 
     <!-- Warms TLS for the two APIs home.js polls after parse, so the footer
@@ -142,7 +148,7 @@
     <!-- OpenGraph Meta - https://ogp.me/ -->
     <meta property="og:type" content="website">
     <meta property="og:title" content="Jared Burrows — Software Engineer">
-    <meta property="og:description" content="Software engineer with 10+ years building mobile, cross-platform, and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman. I specialize in Android and Kotlin development, shipping award-winning apps used by millions. Open-source maintainer and conference speaker, including Droidcon.">
+    <meta property="og:description" content="Software engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
     <meta property="og:site_name" content="Jared Burrows">
     <meta property="og:url" content="https://jaredsburrows.com/">
     <meta property="og:image" content="https://jaredsburrows.com/static/image/avatar-460.jpg">
@@ -156,7 +162,7 @@
     <meta name="twitter:site" content="@jaredsburrows">
     <meta name="twitter:domain" content="jaredsburrows.com">
     <meta name="twitter:title" content="Jared Burrows — Software Engineer">
-    <meta name="twitter:description" content="Software engineer with 10+ years building mobile, cross-platform, and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman. I specialize in Android and Kotlin development, shipping award-winning apps used by millions. Open-source maintainer and conference speaker, including Droidcon.">
+    <meta name="twitter:description" content="Software engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
     <meta name="twitter:image" content="https://jaredsburrows.com/static/image/avatar-460.jpg">
     <meta name="twitter:image:alt" content="Portrait of Jared Burrows">
     <meta name="twitter:url" content="https://jaredsburrows.com/">
