@@ -73,11 +73,13 @@
         }
     };
     const list = document.getElementById('talks-list');
-    for (const item of list.querySelectorAll('.talk')) {
+    for (const [index, item] of list.querySelectorAll('.talk').entries()) {
         const row = item.querySelector('.talk-row');
         const panel = item.querySelector('.talk-panel');
         const body = item.querySelector('.talk-body');
         const toggle = row.querySelector('.tg');
+        panel.id = `talk-panel-${index + 1}`;
+        row.setAttribute('aria-controls', panel.id);
         row.setAttribute('aria-expanded', 'false');
         panel.inert = true;
         row.disabled = false;

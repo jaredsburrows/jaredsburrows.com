@@ -51,6 +51,26 @@ const expectedEmbeds = (talk: Talk) => [
   ...(talk.speakerdeck ? [`${talk.title} (slides)`] : []),
 ];
 
+// What a screen reader announces for a row, near enough: the text of its
+// subtree in document order, minus anything aria-hidden, with runs of
+// whitespace read as one space. jsdom computes no accessible names, and the
+// two defects this stands in for are both visible at this level — the parts
+// running together ("Nov 2017The Road to Single DexGDG SF Meetup+", which is
+// what the script-built rows produced, having no whitespace between their
+// spans) and the toggle glyph being read out as part of the name.
+const spokenText = (node: Node): string => {
+  if (node.nodeType === node.TEXT_NODE) return node.textContent ?? '';
+  if (node.nodeType !== node.ELEMENT_NODE) return '';
+  if ((node as Element).getAttribute('aria-hidden') === 'true') return '';
+  return [...node.childNodes].map(spokenText).join('');
+};
+const nameOf = (row: HTMLElement) => spokenText(row).replace(/\s+/g, ' ').trim();
+// Derived here with Intl, the way the rows were formatted when a script built
+// them, rather than with the validator's month table — so the two agree by
+// being right, not by sharing a lookup.
+const monthYear = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const expectedName = (talk: Talk) => `${monthYear.format(new Date(talk.date))} ${talk.title} ${talk.where}`;
+
 const itemsOf = (document: Document) => [...document.querySelectorAll<HTMLElement>('#talks-list .talk')];
 const rowOf = (item: HTMLElement) => item.querySelector('.talk-row') as HTMLButtonElement;
 const panelOf = (item: HTMLElement) => item.querySelector('.talk-panel') as HTMLElement;
@@ -117,6 +137,8 @@ test('with scripting off, every talk is in the markup, newest first, and readabl
     assert.equal(rowOf(item).hasAttribute('aria-expanded'), false, `${name}: row claims to be expandable in the markup`);
     // A button that does nothing must not be a tab stop.
     assert.equal(rowOf(item).disabled, true, `${name}: row is an operable button in the markup, with nothing to operate it`);
+    assert.equal(rowOf(item).hasAttribute('aria-controls'), false, `${name}: row claims to control a panel in the markup`);
+    assert.equal(nameOf(rowOf(item)), expectedName(talk), `${name}: accessible name`);
   });
 });
 
@@ -279,6 +301,31 @@ test('without home.js the rows stay disabled and the panels stay reachable', asy
     assert.equal(rowOf(item).disabled, true, 'a row nothing wired is an operable button');
     assert.equal(panelOf(item).hasAttribute('inert'), false);
   }
+});
+
+// --- What a screen reader is told about a row.
+test('each row is named by its date, title and venue as separate words, without the toggle glyph', async () => {
+  const page = await mount();
+  itemsOf(page.document).forEach((item, index) => {
+    const row = rowOf(item);
+    assert.equal(nameOf(row), expectedName(newestFirst[index]));
+    // aria-expanded already says open or closed; the glyph saying it again, as
+    // "plus" or "minus" on the end of the name, is noise in both states.
+    row.click();
+    assert.equal(nameOf(row), expectedName(newestFirst[index]), 'the name changed when the row was opened');
+  });
+});
+
+test('each row points at the panel it expands', async () => {
+  const page = await mount();
+  const items = itemsOf(page.document);
+  const ids = items.map((item) => rowOf(item).getAttribute('aria-controls'));
+  items.forEach((item, index) => {
+    const id = ids[index];
+    assert.ok(id, `row ${index + 1} has no aria-controls`);
+    assert.equal(page.document.getElementById(id), panelOf(item), `row ${index + 1} points at something other than its own panel`);
+  });
+  assert.equal(new Set(ids).size, ids.length, 'two rows control the same id');
 });
 
 // The rows used to be built FROM window.TALKS, so a talks.js that failed to
