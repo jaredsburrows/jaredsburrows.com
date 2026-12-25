@@ -120,6 +120,14 @@ jobs:
       - name: Test the talk embeds
         run: node --test .github/embed-referrerpolicy.test.mts
 
+      # The talks are markup in index.html and home.js only makes them an
+      # accordion. validate-site.ts holds the markup to talks.js byte for byte;
+      # this mounts the page twice -- with scripting off, where every talk has
+      # to be readable as it stands, and with the real scripts running -- and
+      # checks that each state works.
+      - name: Test the talks accordion
+        run: node --test .github/talks-accordion.test.mts
+
       # The homepage registers the talks as WebMCP tools, written out a second
       # time because a browser script cannot import the Worker's module. This
       # mounts the page, records what it registers, and requires each tool to

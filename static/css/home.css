@@ -202,6 +202,14 @@ nav .ar {
   background: var(--surface-2);
 }
 
+/* The markup ships every row disabled and home.js enables it, so this is a row
+   nothing can open: scripting is off, or home.js did not load. It must not look
+   like a control. Below :hover and :active, which weigh the same. */
+.talk-row:disabled {
+  cursor: default;
+  background: none;
+}
+
 .talks .dt {
   font-size: 13px;
   color: var(--faint);
@@ -232,7 +240,12 @@ nav .ar {
   transition: grid-template-rows 0.25s ease;
 }
 
-.talk.open .talk-panel {
+/* The second selector is for a page whose home.js did not load: nothing makes
+   the panels inert there, so Tab reaches the links inside, and focus has to
+   open the panel or it lands on something invisible. A closed panel that
+   home.js controls is inert and cannot hold focus. */
+.talk.open .talk-panel,
+.talk-panel:focus-within {
   grid-template-rows: 1fr;
 }
 

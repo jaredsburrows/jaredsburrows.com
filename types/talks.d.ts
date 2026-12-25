@@ -3,8 +3,9 @@
 // .github/validate-talks.ts is what actually enforces this at CI time -- it
 // checks the things a type cannot (real calendar dates, 32-hex speakerdeck
 // ids, 11-char youtube ids, duplicate embeds). This declaration exists so the
-// two consumers, home.js and the validator, agree on the key names, and so a
-// typo'd key is a type error rather than a silently undefined render.
+// consumers -- webmcp.js, and validate-site.ts, which renders the entries into
+// the markup index.html must carry -- agree on the key names, and so a typo'd
+// key is a type error rather than a silently undefined render.
 //
 // Required here mirrors "always rejected when missing" there; optional mirrors
 // the `'x' in talk` guards.

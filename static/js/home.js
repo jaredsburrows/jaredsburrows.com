@@ -31,7 +31,6 @@
         catch {
         }
     })();
-    const monthYear = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' });
     const LOCAL = window.location.protocol === 'file:';
     const el = (tag, className = '', text = '') => {
         const node = document.createElement(tag);
@@ -61,52 +60,27 @@
         link.append(img, el('span', 'cap', `${label} ↗`));
         return link;
     };
-    const appendEmbeds = (body, talk) => {
-        if (talk.youtube) {
+    const appendEmbeds = (body, title, youtube, speakerdeck) => {
+        if (youtube) {
             body.append(LOCAL
-                ? card(`https://www.youtube.com/watch?v=${talk.youtube}`, `https://img.youtube.com/vi/${talk.youtube}/hqdefault.jpg`, 'Watch on YouTube')
-                : embed(`https://www.youtube-nocookie.com/embed/${talk.youtube}`, `${talk.title} (video)`, 'fullscreen; encrypted-media; picture-in-picture'));
+                ? card(`https://www.youtube.com/watch?v=${youtube}`, `https://img.youtube.com/vi/${youtube}/hqdefault.jpg`, 'Watch on YouTube')
+                : embed(`https://www.youtube-nocookie.com/embed/${youtube}`, `${title} (video)`, 'fullscreen; encrypted-media; picture-in-picture'));
         }
-        if (talk.speakerdeck) {
+        if (speakerdeck) {
             body.append(LOCAL
-                ? card(`https://speakerdeck.com/player/${talk.speakerdeck}`, `https://speakerd.s3.amazonaws.com/presentations/${talk.speakerdeck}/slide_0.jpg`, 'View slides on Speaker Deck')
-                : embed(`https://speakerdeck.com/player/${talk.speakerdeck}`, `${talk.title} (slides)`, 'fullscreen'));
+                ? card(`https://speakerdeck.com/player/${speakerdeck}`, `https://speakerd.s3.amazonaws.com/presentations/${speakerdeck}/slide_0.jpg`, 'View slides on Speaker Deck')
+                : embed(`https://speakerdeck.com/player/${speakerdeck}`, `${title} (slides)`, 'fullscreen'));
         }
     };
-    const buildBody = (talk) => {
-        const body = el('div', 'talk-body');
-        for (const text of talk.description ?? []) {
-            body.append(el('p', '', text));
-        }
-        if (talk.link) {
-            const meta = el('p', 'talk-meta');
-            const link = el('a', '', `${talk.where}${talk.location ? ` · ${talk.location}` : ''} ↗`);
-            Object.assign(link, { href: talk.link, target: '_blank', rel: 'noopener' });
-            meta.append(link);
-            body.append(meta);
-        }
-        return body;
-    };
-    const talks = [...(window.TALKS ?? [])].sort((a, b) => b.date.localeCompare(a.date));
-    if (!talks.length) {
-        document.getElementById('talks-error').hidden = false;
-        return;
-    }
     const list = document.getElementById('talks-list');
-    const fragment = document.createDocumentFragment();
-    for (const talk of talks) {
-        const item = el('div', 'talk');
-        const row = el('button', 'talk-row');
-        row.type = 'button';
+    for (const item of list.querySelectorAll('.talk')) {
+        const row = item.querySelector('.talk-row');
+        const panel = item.querySelector('.talk-panel');
+        const body = item.querySelector('.talk-body');
+        const toggle = row.querySelector('.tg');
         row.setAttribute('aria-expanded', 'false');
-        const toggle = el('span', 'tg', '+');
-        row.append(el('span', 'dt', monthYear.format(new Date(talk.date))), el('span', 'tt', talk.title), el('span', 'vn', talk.where), toggle);
-        const body = buildBody(talk);
-        const inner = el('div', 'talk-inner');
-        inner.append(body);
-        const panel = el('div', 'talk-panel');
-        panel.append(inner);
         panel.inert = true;
+        row.disabled = false;
         let loaded = false;
         row.addEventListener('click', () => {
             const open = item.classList.toggle('open');
@@ -126,11 +100,8 @@
             }
             if (!loaded) {
                 loaded = true;
-                appendEmbeds(body, talk);
+                appendEmbeds(body, row.querySelector('.tt').textContent ?? '', item.dataset.youtube, item.dataset.speakerdeck);
             }
         });
-        item.append(row, panel);
-        fragment.append(item);
     }
-    list.replaceChildren(fragment);
 })();

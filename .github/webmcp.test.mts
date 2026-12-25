@@ -285,7 +285,7 @@ test('a registration that throws synchronously does not surface as a page error'
 });
 
 // With no data, "there are no talks" would be a confident wrong answer. The
-// page shows its error row in this state; the tools simply are not offered.
+// talks are still in the markup for a reader; the tools simply are not offered.
 test('no tool is registered when talks.js did not load', async () => {
   const empty = recorder();
   const broken = await mount({ onDocument: empty.register, missing: ['/static/js/talks.js'] });

@@ -51,7 +51,22 @@ minified. Stripping them saves about 1.4 KB gzipped on `home.js`.
 ### Add a talk
 
 Add one entry to `static/js/talks.ts`, run `npm run build`, then mirror it into
-`api/talks.json` (see below). CI fails if the two disagree.
+the three hand-written copies: the row in `index.html`, `api/talks.json` (see
+below) and `index.md`. CI fails if any of them disagrees with `talks.ts`.
+
+The talks are markup in `index.html`, not something `home.js` builds, so the
+list is there for a reader without JavaScript and for a crawler that runs none.
+That markup has one canonical form, and the check prints it — run this and
+paste the block it gives you over the `<div id="talks-list">` element:
+
+```
+node .github/validate-site.ts
+```
+
+`home.js` only turns those rows into an accordion, reading the Speaker Deck and
+YouTube ids from each row's `data-` attributes.
+`.github/talks-accordion.test.mts` mounts the page both ways — scripting off,
+and with the real scripts running — and checks each.
 
 ### API
 
