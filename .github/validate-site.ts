@@ -17,6 +17,8 @@
 //   the JSON-LD image) a rename leaves dangling: image TTLs are 30 days and a
 //   Cloudflare purge never reaches a browser cache, so renaming the file is
 //   the only cache-bust there is and half a rename is a 30-day 404
+// - a page with no canonical URL: /api/ shipped without one, so nothing told a
+//   crawler that /api/index.html or /api/?utm_source=x is the same page
 // - /auth.md losing the H1 that agent discovery matches on
 // - /index.md, the markdown twin of the homepage, drifting away from the talks
 //   index.html publishes (no page renders it, so only an agent would notice)
@@ -63,6 +65,8 @@ const messageOf = (error: unknown): string => (error as Error).message;
 
 const indexHtml = read('index.html');
 const notFoundHtml = read('404.html');
+const apiHtml = read('api/index.html');
+const sitemapXml = read('sitemap.xml');
 const headers = read('_headers');
 const redirects = read('_redirects');
 const robotsTxt = read('robots.txt');
@@ -240,14 +244,18 @@ const SITE_ORIGIN = 'https://jaredsburrows.com';
 /**
  * @param source File the reference was found in, for the message.
  * @param reference The href/src as written.
+ * @param base Path of the page the reference was written on. A relative
+ *   reference resolves against it, exactly as it does in a browser: `x.json`
+ *   on /api/ is /api/x.json. Everything that is not a page is read from the
+ *   site root, which is the default.
  * @returns The file the reference resolves to, or undefined when it resolves
  *   to nothing this site serves — which has then already been reported. Most
  *   callers only want the report; the agent skills check reads the file.
  */
-const checkLocal = (source: string, reference: string): string | undefined => {
+const checkLocal = (source: string, reference: string, base = '/'): string | undefined => {
   let url;
   try {
-    url = new URL(reference, `${SITE_ORIGIN}/`);
+    url = new URL(reference, `${SITE_ORIGIN}${base}`);
   } catch {
     bad(`${source} references ${reference}, which is not a URL any client can resolve`);
     return;
@@ -359,18 +367,129 @@ const checkSameOriginUrls = (source: string, value: unknown) => {
     }
   }
 };
-for (const [file, html] of [['index.html', indexHtml], ['404.html', notFoundHtml]]) {
+/**
+ * Splits comments from markup in one left-to-right pass, as a browser reads
+ * them: a comment ends at the first `-->`, and one that never ends takes the
+ * rest of the document with it. One pass on purpose — a second would delete
+ * markup a browser renders (S55).
+ */
+const scanComments = (markup: string): { text: string, unterminated: boolean } => {
+  let text = '';
+  let position = 0;
+  for (;;) {
+    const open = markup.indexOf('<!--', position);
+    if (open === -1) return { text: text + markup.slice(position), unterminated: false };
+    text += markup.slice(position, open);
+    const close = markup.indexOf('-->', open + 4);
+    if (close === -1) return { text, unterminated: true };
+    position = close + 3;
+  }
+};
+/** HTML or XML with its comments removed: a tag quoted in one is prose. */
+const withoutComments = (markup: string): string => scanComments(markup).text;
+// Every check below that skips comments relies on that split being the one a
+// browser makes. Where it might not be, the file fails here, once, rather than
+// each check reading something other than the page.
+for (const [file, markup] of [
+  ['index.html', indexHtml],
+  ['404.html', notFoundHtml],
+  ['api/index.html', apiHtml],
+  ['sitemap.xml', sitemapXml],
+]) {
+  const { text, unterminated } = scanComments(markup);
+  if (unterminated || text.includes('<!--')) {
+    bad(`${file} has nested, overlapping or unterminated comment markers, which this check cannot read — rewrite the comment so that each <!-- has its own -->`);
+  }
+}
+/** Every start tag outside a comment. A `>` in a quoted value does not end one. */
+const startTags = (html: string): string[] =>
+  [...withoutComments(html).matchAll(/<[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/gi)].map(([tag]) => tag);
+/**
+ * The value of one attribute in a start tag, or undefined. Reads all three
+ * spellings HTML allows — "double", 'single' and bare — and walks the tag one
+ * attribute at a time, so text inside a quoted value is never taken for one.
+ */
+const attributeOf = (tag: string, name: string): string | undefined => {
+  const attributes = tag.replace(/^<[^\s/>]+/, '').matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g);
+  for (const [, key, double, single, bare] of attributes) {
+    if (key.toLowerCase() === name) return double ?? single ?? bare;
+  }
+  return undefined;
+};
+// Each page with the path it is served at, which is what its relative
+// references resolve against. 404.html is served for any missing path, at any
+// depth, so it has no base of its own; the check after this loop holds it to
+// references that need none.
+for (const [file, html, base] of [
+  ['index.html', indexHtml, '/'],
+  ['404.html', notFoundHtml, '/'],
+  ['api/index.html', apiHtml, '/api/'],
+]) {
   // content="" is prose far more often than a reference — the description, the
   // viewport, the CSP mirror — so only its same-origin absolute URLs count.
   // src/href keep taking relative values as well.
   for (const [, attribute, value] of html.matchAll(/(src|href|content)="([^"]+)"/g)) {
     const reference = sameOriginPath(value) ?? (attribute === 'content' ? undefined : value);
     if (reference === undefined || /^(https?:|mailto:|#|data:)/.test(reference) || reference === '/') continue;
-    checkLocal(file, reference);
+    checkLocal(file, reference, base);
+  }
+}
+// A relative reference on 404.html resolves against whatever URL was missing:
+// href="static/css/home.css" loads at /gone and is itself a 404 at /a/b.
+for (const tag of startTags(notFoundHtml)) {
+  for (const attribute of ['src', 'href']) {
+    const value = attributeOf(tag, attribute);
+    if (value === undefined || /^(?:[a-z][a-z0-9+.-]*:|[\\/#])/i.test(value)) continue;
+    bad(`404.html is served at any depth, so its ${attribute} ${JSON.stringify(value)} resolves against the missing URL and breaks below the root — write it root-relative, starting with /`);
   }
 }
 for (const [, reference] of headers.matchAll(/Link:\s*<([^>]+)>/g)) {
   checkLocal('_headers Link', reference);
+}
+
+// --- Canonical URLs: every page that is meant to be indexed names itself,
+// once, and says the same thing everywhere it says it. Cloudflare serves one
+// file at several URLs — /api/, /api/index.html until the redirect, either
+// with any query string — and the canonical is what tells a crawler those are
+// one page; og:url is the same statement for link unfurlers, and sitemap.xml
+// is the list of URLs the site asks to have crawled. /api/ was in the sitemap
+// for three months with no canonical and no og:url at all. Three copies of one
+// URL, hand-written in three places, so they are held to each other here.
+//
+// Comments come off first: index.html documents its head in HTML comments, and
+// a tag quoted in one is prose about markup, not markup.
+const INDEXABLE_PAGES: Array<[file: string, html: string, pathname: string]> = [
+  ['index.html', indexHtml, '/'],
+  ['api/index.html', apiHtml, '/api/'],
+];
+const sitemapLocs = [...withoutComments(sitemapXml).matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) => loc.trim());
+for (const [file, html, pathname] of INDEXABLE_PAGES) {
+  const expected = `${SITE_ORIGIN}${pathname}`;
+  const tags = startTags(html);
+  const canonicals = tags
+    .filter((tag) => /^<link\b/i.test(tag) && attributeOf(tag, 'rel')?.toLowerCase() === 'canonical')
+    .map((tag) => attributeOf(tag, 'href'));
+  if (canonicals.length !== 1) {
+    bad(`${file} has ${canonicals.length} <link rel="canonical"> elements — it needs exactly one, naming ${expected}, or a crawler is left to guess which of the URLs this file answers at is the page`);
+  } else if (canonicals[0] !== expected) {
+    bad(`${file} canonical is ${JSON.stringify(canonicals[0])}, but the page is served at ${expected} — it would tell crawlers to index a different URL in its place`);
+  }
+  const ogUrls = tags
+    .filter((tag) => /^<meta\b/i.test(tag) && attributeOf(tag, 'property')?.toLowerCase() === 'og:url')
+    .map((tag) => attributeOf(tag, 'content'));
+  if (ogUrls.length !== 1) {
+    bad(`${file} has ${ogUrls.length} og:url meta elements — it needs exactly one, naming ${expected}, so a shared link unfurls as this page`);
+  } else if (ogUrls[0] !== expected) {
+    bad(`${file} og:url is ${JSON.stringify(ogUrls[0])}, but its canonical URL is ${expected} — a shared link would unfurl as a different page`);
+  }
+  if (!sitemapLocs.includes(expected)) {
+    bad(`sitemap.xml does not list ${expected} — ${file} declares itself canonical there, and the sitemap is how a crawler is asked to fetch it`);
+  }
+}
+for (const loc of sitemapLocs) {
+  if (!INDEXABLE_PAGES.some(([, , pathname]) => loc === `${SITE_ORIGIN}${pathname}`)) {
+    bad(`sitemap.xml lists ${loc}, which is not the canonical URL of any page checked here — add the page to INDEXABLE_PAGES in validate-site.ts, or drop the entry`);
+  }
 }
 
 // --- JSON-LD: structured data no browser renders and vnu does not read (it
@@ -1616,4 +1735,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax)');

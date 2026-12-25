@@ -1656,6 +1656,136 @@ testFiles('a card icon this site does not serve fails the build',
   withCard((card) => { card.iconUrl = 'https://jaredsburrows.com/static/image/agent.png'; }),
   1, 'references missing file https://jaredsburrows.com/static/image/agent.png');
 
+// --- Canonical URLs: every page in sitemap.xml names itself, once, in both
+// <link rel="canonical"> and og:url. /api/ shipped with neither, so a copy of
+// it reached at /api/index.html or with a query string had nothing telling a
+// crawler which URL the page is.
+const originalApiHtml = fs.readFileSync(path.join(repoRoot, 'api/index.html'), 'utf8');
+const originalSitemap = fs.readFileSync(path.join(repoRoot, 'sitemap.xml'), 'utf8');
+const API_CANONICAL = '<link rel="canonical" href="https://jaredsburrows.com/api/">';
+const API_OG_URL = '<meta property="og:url" content="https://jaredsburrows.com/api/">';
+for (const tag of [API_CANONICAL, API_OG_URL]) {
+  assert.ok(originalApiHtml.includes(tag), `fixture assumption broken: api/index.html has no ${tag}`);
+}
+assert.ok(originalSitemap.includes('<loc>https://jaredsburrows.com/api/</loc>'),
+  'fixture assumption broken: sitemap.xml no longer lists /api/');
+
+testFiles('a page with no canonical fails the build',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, '') },
+  1, 'api/index.html has 0 <link rel="canonical"> elements');
+
+testFiles('a canonical that names another page fails the build',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, '<link rel="canonical" href="https://jaredsburrows.com/">') },
+  1, 'api/index.html canonical is "https://jaredsburrows.com/"');
+
+testFiles('a second canonical fails the build',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `${API_CANONICAL}\n    ${API_CANONICAL}`) },
+  1, 'api/index.html has 2 <link rel="canonical"> elements');
+
+// A commented-out tag is documentation, not markup: no crawler reads it.
+testFiles('a canonical that exists only inside an HTML comment does not count',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `<!-- ${API_CANONICAL} -->`) },
+  1, 'api/index.html has 0 <link rel="canonical"> elements');
+
+testFiles('an og:url that disagrees with the canonical fails the build',
+  { 'api/index.html': originalApiHtml.replace(API_OG_URL, '<meta property="og:url" content="https://jaredsburrows.com/">') },
+  1, 'api/index.html og:url is "https://jaredsburrows.com/"');
+
+testFiles('the homepage is held to the same rule',
+  { 'index.html': originalIndexHtml.replace('<link rel="canonical" href="https://jaredsburrows.com/">', '') },
+  1, 'index.html has 0 <link rel="canonical"> elements');
+
+testFiles('a page dropped from sitemap.xml fails the build',
+  { 'sitemap.xml': originalSitemap.replace('<loc>https://jaredsburrows.com/api/</loc>', '<loc>https://jaredsburrows.com/</loc>') },
+  1, 'sitemap.xml does not list https://jaredsburrows.com/api/');
+
+testFiles('a sitemap entry with no canonical page behind it fails the build',
+  { 'sitemap.xml': originalSitemap.replace('<loc>https://jaredsburrows.com/api/</loc>', '<loc>https://jaredsburrows.com/api/</loc><loc>https://jaredsburrows.com/talks/</loc>') },
+  1, 'sitemap.xml lists https://jaredsburrows.com/talks/');
+
+// B21: HTML lets an attribute be single-quoted or bare, and a crawler reads
+// all three spellings, so a second tag must not hide behind its quoting.
+for (const [spelling, canonical, ogUrl] of [
+  ['single-quoted', "<link rel='canonical' href='https://jaredsburrows.com/'>", "<meta property='og:url' content='https://jaredsburrows.com/'>"],
+  ['unquoted', '<link rel=canonical href=https://jaredsburrows.com/>', '<meta property=og:url content=https://jaredsburrows.com/>'],
+]) {
+  testFiles(`a second canonical that is ${spelling} fails the build`,
+    { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `${canonical}\n    ${API_CANONICAL}`) },
+    1, 'api/index.html has 2 <link rel="canonical"> elements');
+  testFiles(`a second og:url that is ${spelling} fails the build`,
+    { 'api/index.html': originalApiHtml.replace(API_OG_URL, `${ogUrl}\n    ${API_OG_URL}`) },
+    1, 'api/index.html has 2 og:url meta elements');
+}
+
+testFiles('a lone canonical in single quotes is still the canonical',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, "<link rel='canonical' href='https://jaredsburrows.com/api/'>") },
+  0);
+
+// The other side of reading bare attributes: text inside a quoted value is not
+// an attribute, whatever it looks like, and a `>` there does not end the tag.
+testFiles('an attribute quoted inside another attribute is not counted',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `<meta name="note" content="a > b rel=canonical property=og:url">\n    ${API_CANONICAL}`) },
+  0);
+
+// B22: an entry inside an XML comment is not in the sitemap.
+testFiles('a sitemap entry that exists only inside an XML comment does not count',
+  { 'sitemap.xml': originalSitemap.replace(/<url>\s*<loc>https:\/\/jaredsburrows\.com\/api\/<\/loc>[\s\S]*?<\/url>/, (entry) => `<!-- ${entry} -->`) },
+  1, 'sitemap.xml does not list https://jaredsburrows.com/api/');
+
+// S55: removing one comment can leave the halves of another marker touching, and
+// an unterminated comment hides the rest of the page. Neither can be read with
+// confidence, so each fails on its own account, once per file. Ordinary
+// comments pass: index.html is full of them, and the unmodified tree is clean.
+const COMMENT_MARKERS = 'has nested, overlapping or unterminated comment markers';
+for (const [why, overrides, file] of [
+  ['overlapping markers in a page',
+    { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `${API_CANONICAL}\n    <!-<!-- x -->- <link rel="canonical" href="https://jaredsburrows.com/"> -->`) },
+    'api/index.html'],
+  ['an unterminated comment near the end of a page',
+    { 'api/index.html': originalApiHtml.replace('</body>', '<!-- never closed\n  </body>') },
+    'api/index.html'],
+  ['an unterminated comment in sitemap.xml',
+    { 'sitemap.xml': originalSitemap.replace('</urlset>', '<!-- never closed\n</urlset>') },
+    'sitemap.xml'],
+] as Array<[string, Record<string, string>, string]>) {
+  testFiles(`${why} fails the build`, overrides, 1, `${file} ${COMMENT_MARKERS}`);
+}
+
+testFiles('several comments on one line, one quoting an opening marker, still pass',
+  { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `<!-- a --><!-- b <!-- c -->${API_CANONICAL}<!---->`) },
+  0);
+
+// B23: 404.html is served for any missing path, so a relative reference that
+// resolves at /gone is broken at /a/b/gone.
+const originalNotFoundHtml = fs.readFileSync(path.join(repoRoot, '404.html'), 'utf8');
+for (const [spelling, attribute] of [
+  ['double-quoted', 'href="static/css/home.css"'],
+  ['single-quoted', "href='static/css/home.css'"],
+  ['dot-relative', 'href="./static/css/home.css"'],
+]) {
+  testFiles(`a relative reference on the 404 page fails the build (${spelling})`,
+    { '404.html': originalNotFoundHtml.replace('href="/static/css/home.css"', attribute) },
+    1, '404.html is served at any depth');
+}
+
+testFiles('absolute, fragment and root-relative references on the 404 page pass',
+  { '404.html': originalNotFoundHtml.replace('<a href="/">', '<a href="https://jaredsburrows.com/api/">API</a> <a href="#top">top</a> <a href="/">') },
+  0);
+
+// --- /api/ is a page like the other two, so its references are checked like
+// theirs. Relative ones resolve against /api/, not the site root.
+testFiles('the /api/ page referencing a missing stylesheet fails the build',
+  { 'api/index.html': originalApiHtml.replace('href="/static/css/home.css"', 'href="/static/css/api.css"') },
+  1, 'api/index.html references missing file /static/css/api.css');
+
+testFiles('a relative reference on /api/ resolves against /api/',
+  { 'api/index.html': originalApiHtml.replace('href="/api/openapi.json"', 'href="openapi.json"') },
+  0);
+
+testFiles('a relative reference on /api/ that only exists at the site root fails the build',
+  { 'api/index.html': originalApiHtml.replace('href="/api/openapi.json"', 'href="robots.txt"') },
+  1, 'api/index.html references missing file robots.txt');
+
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
