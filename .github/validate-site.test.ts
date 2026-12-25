@@ -123,12 +123,14 @@ let failed = 0;
 
 // `overrides` maps a repo-relative path to the content to write over its copy,
 // or to `null` to delete it — a missing file is its own failure mode, and
-// writing empty content does not exercise it.
+// writing empty content does not exercise it. A function is handed the copy's
+// path, for a mutation that is not about content.
+type Overrides = Record<string, string | Buffer | null | ((file: string) => void)>;
 /**
  * @param overrides Repo-relative path to the content to write over its copy,
- *   or null to delete it.
+ *   null to delete it, or a function to call on it.
  */
-const runValidator = (overrides: Record<string, string | null>): { code: number, stdout: string, stderr: string } => {
+const runValidator = (overrides: Overrides): { code: number, stdout: string, stderr: string } => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'validate-site-test-'));
   try {
     for (const name of fs.readdirSync(repoRoot)) {
@@ -137,6 +139,7 @@ const runValidator = (overrides: Record<string, string | null>): { code: number,
     }
     for (const [name, content] of Object.entries(overrides)) {
       if (content === null) fs.rmSync(path.join(tmp, name), { force: true });
+      else if (typeof content === 'function') content(path.join(tmp, name));
       else fs.writeFileSync(path.join(tmp, name), content);
     }
     try {
@@ -215,12 +218,14 @@ test('no embed() call site omits the allow argument', (src) => {
 // a case proves that a later, unrelated invariant still ran (S20).
 /**
  * @param expectStderrIncludes One substring or a list of them.
+ * @param expectStderrOmits A message that must not be among the failures.
  */
 const testFiles = (
   name: string,
-  overrides: Record<string, string | null>,
+  overrides: Overrides,
   expectCode: number,
   expectStderrIncludes?: string | string[],
+  expectStderrOmits?: string,
 ) => {
   let result;
   try {
@@ -231,6 +236,8 @@ const testFiles = (
       assert.ok(result.stderr.includes(expected),
         `expected stderr to include ${JSON.stringify(expected)}\nstderr:\n${result.stderr}`);
     }
+    assert.ok(expectStderrOmits === undefined || !result.stderr.includes(expectStderrOmits),
+      `expected stderr not to include ${JSON.stringify(expectStderrOmits)}\nstderr:\n${result.stderr}`);
     console.log(`ok - ${name}`);
     passed += 1;
   } catch (error) {
@@ -469,26 +476,41 @@ testFiles('a malformed second JSON-LD block fails closed naming block 2', {
 }, 1, 'index.html JSON-LD block 2 is not valid JSON');
 
 // --- S11: same-origin ABSOLUTE references. og:image, twitter:image and the
-// JSON-LD image must be absolute for the scrapers, and static/image/avatar-460.jpg
-// is referenced by nothing else — so before this check a rename of that file
-// left three dangling references with the build green. Image TTLs are 30 days
-// and a Cloudflare purge never reaches a browser cache, which makes the rename
-// the only cache-bust available: a half-done one is a 30-day 404.
+// JSON-LD image must be absolute for the scrapers, and the two files they name
+// are referenced by nothing else — so before this check a rename of either
+// left dangling references with the build green. Image TTLs are 30 days and a
+// Cloudflare purge never reaches a browser cache, which makes the rename the
+// only cache-bust available: a half-done one is a 30-day 404. The meta tags
+// name the wide social card and the JSON-LD names the portrait, so each file
+// gets its own rename.
 const AVATAR = 'static/image/avatar-460.jpg';
-assert.ok(originalIndexHtml.includes(`https://jaredsburrows.com/${AVATAR}`),
-  `fixture assumption broken: index.html no longer references ${AVATAR} absolutely`);
-assert.ok(!originalIndexHtml.includes(`"${AVATAR}"`),
-  `fixture assumption broken: ${AVATAR} is now referenced relatively too, so the absolute refs are no longer the only ones`);
+const SOCIAL_CARD = 'static/image/social-card.jpg';
+for (const image of [AVATAR, SOCIAL_CARD]) {
+  assert.ok(originalIndexHtml.includes(`https://jaredsburrows.com/${image}`),
+    `fixture assumption broken: index.html no longer references ${image} absolutely`);
+  assert.ok(!originalIndexHtml.includes(`"${image}"`),
+    `fixture assumption broken: ${image} is now referenced relatively too, so the absolute refs are no longer the only ones`);
+}
 
-testFiles(`renaming ${AVATAR} without updating the meta tags fails closed`, {
+testFiles(`renaming ${SOCIAL_CARD} without updating the meta tags fails closed`, {
+  [SOCIAL_CARD]: null,
+  'static/image/social-card-2.jpg': 'not really a JPEG, and existence is all that is checked',
+}, 1, `index.html references missing file /${SOCIAL_CARD}`);
+
+testFiles(`renaming ${AVATAR} without updating the JSON-LD fails closed`, {
   [AVATAR]: null,
   'static/image/avatar-461.jpg': 'not really a JPEG, and existence is all that is checked',
-}, 1, `index.html references missing file /${AVATAR}`);
+}, 1, `index.html JSON-LD block 1 references missing file /${AVATAR}`);
+
+// og:image and twitter:image name one picture and are held to each other, so
+// a fixture that moves the first moves the second with it — otherwise it trips
+// that guard instead of the reference check it is here to test.
+const PREVIEW_IMAGE = /((?:property="og:image"|name="twitter:image") content=)"[^"]+"/g;
+assert.strictEqual((originalIndexHtml.match(PREVIEW_IMAGE) ?? []).length, 2,
+  'fixture assumption broken: index.html no longer has exactly one og:image and one twitter:image');
 
 testFiles('an og:image pointing at a file that does not exist fails closed', {
-  'index.html': originalIndexHtml.replace(
-    /(property="og:image" content="https:\/\/jaredsburrows\.com)\/[^"]+"/,
-    '$1/static/image/avatar-gone.jpg"'),
+  'index.html': originalIndexHtml.replace(PREVIEW_IMAGE, '$1"https://jaredsburrows.com/static/image/avatar-gone.jpg"'),
 }, 1, 'index.html references missing file /static/image/avatar-gone.jpg');
 
 // The JSON-LD image is the same absolute URL in a place the attribute walk
@@ -500,11 +522,13 @@ testFiles('a JSON-LD image pointing at a file that does not exist fails closed',
 
 // The other half of the invariant: only SAME-origin absolute URLs name a file
 // in this tree. A third-party image URL is not a local reference and must not
-// be reported as a missing file, or the check would be unusable.
+// be reported as a missing file, or the check would be unusable. It still fails
+// as a preview image, because nothing here can measure it (S51) — a different
+// message, and the one this expects.
+const OFF_ORIGIN_IMAGE = 'which is not an absolute URL on https://jaredsburrows.com';
 testFiles('an off-origin og:image is not treated as a local file', {
-  'index.html': originalIndexHtml.replace(
-    /(property="og:image" content=)"[^"]+"/, '$1"https://example.com/avatar.jpg"'),
-}, 0);
+  'index.html': originalIndexHtml.replace(PREVIEW_IMAGE, '$1"https://example.com/avatar.jpg"'),
+}, 1, OFF_ORIGIN_IMAGE, 'references missing file');
 // --- ARD capability manifest. Two hand-maintained copies of one document at
 // two well-known paths, plus a robots.txt pointer and two head link tags. None
 // of it renders, nothing at runtime reads it, and a conforming robots parser
@@ -715,7 +739,7 @@ testFiles('an og:image with a ../ traversal out of the repo fails closed', {
 // exit 0 before the fix, with the referenced file genuinely absent.
 const GONE = '/static/image/avatar-gone.jpg';
 const withOgImage = (value: string) =>
-  originalIndexHtml.replace(/(property="og:image" content=)"[^"]+"/, `$1"${value}"`);
+  originalIndexHtml.replace(PREVIEW_IMAGE, (_, lead) => `${lead}"${value}"`);
 const withJsonLdImage = (value: string) =>
   mutateJsonLd((body) => body.replace(/("image"\s*:\s*)"[^"]+"/, `$1"${value}"`));
 assert.notStrictEqual(withOgImage('x'), originalIndexHtml,
@@ -755,7 +779,8 @@ for (const offOrigin of [
   'https://example.com',
 ]) {
   testFiles(`an og:image of ${offOrigin}${GONE} is not treated as a local file`,
-    { 'index.html': withOgImage(`${offOrigin}${GONE}`) }, 0);
+    { 'index.html': withOgImage(`${offOrigin}${GONE}`) },
+    1, OFF_ORIGIN_IMAGE, 'references missing file');
 
   testFiles(`a JSON-LD image of ${offOrigin}${GONE} is not treated as a local file`,
     { 'index.html': withJsonLdImage(`${offOrigin}${GONE}`) }, 0);
@@ -1996,6 +2021,139 @@ testFiles('a twitter:description that drifts from the meta description fails the
 testFiles('a missing og:description fails the build',
   { 'index.html': originalIndexHtml.replace(OG_DESCRIPTION, '') },
   1, 'index.html has 0 og:description meta elements');
+
+// --- The link-preview image is what its tags say it is. og:image:width and
+// og:image:height are how a scraper lays the preview out before it has fetched
+// the image, and summary_large_image only gets the large layout for an image
+// that is actually wide; nothing checks either against the file itself.
+const CARD_URL = 'https://jaredsburrows.com/static/image/social-card.jpg';
+const PORTRAIT_URL = 'https://jaredsburrows.com/static/image/avatar-460.jpg';
+for (const tag of [
+  `<meta property="og:image" content="${CARD_URL}">`,
+  '<meta property="og:image:width" content="1200">',
+  '<meta property="og:image:height" content="630">',
+  '<meta name="twitter:card" content="summary_large_image">',
+  `<meta name="twitter:image" content="${CARD_URL}">`,
+]) {
+  assert.ok(originalIndexHtml.includes(tag), `fixture assumption broken: index.html has no ${tag}`);
+  assert.ok(originalApiHtml.includes(tag), `fixture assumption broken: api/index.html has no ${tag}`);
+}
+
+testFiles('an og:image:width that is not the image\'s width fails the build',
+  { 'index.html': originalIndexHtml.replace('<meta property="og:image:width" content="1200">', '<meta property="og:image:width" content="1024">') },
+  1, 'index.html declares og:image as 1024×630, but static/image/social-card.jpg is 1200×630');
+
+testFiles('an og:image:height that is not the image\'s height fails the build',
+  { 'api/index.html': originalApiHtml.replace('<meta property="og:image:height" content="630">', '<meta property="og:image:height" content="600">') },
+  1, 'api/index.html declares og:image as 1200×600, but static/image/social-card.jpg is 1200×630');
+
+testFiles('an og:image with no declared size fails the build',
+  { 'index.html': originalIndexHtml.replace('<meta property="og:image:width" content="1200">\n', '') },
+  1, 'index.html declares og:image as undefined×630');
+
+testFiles('a twitter:image that is not the og:image fails the build',
+  { 'index.html': originalIndexHtml.replace(`<meta name="twitter:image" content="${CARD_URL}">`, `<meta name="twitter:image" content="${PORTRAIT_URL}">`) },
+  1, 'index.html twitter:image is not its og:image');
+
+// The large card is a wide layout. Hand it the square portrait and a platform
+// either crops the face out of it or falls back to the small card.
+testFiles('summary_large_image over a square image fails the build',
+  {
+    'index.html': originalIndexHtml
+      .replaceAll(CARD_URL, PORTRAIT_URL)
+      .replace('<meta property="og:image:width" content="1200">', '<meta property="og:image:width" content="460">')
+      .replace('<meta property="og:image:height" content="630">', '<meta property="og:image:height" content="460">'),
+  },
+  1, 'index.html asks for summary_large_image, but static/image/avatar-460.jpg is 460×460');
+
+// The same square image is fine under the small card, which is what the page
+// used before it had a wide one.
+testFiles('a square image under the summary card passes',
+  {
+    'index.html': originalIndexHtml
+      .replaceAll(CARD_URL, PORTRAIT_URL)
+      .replace('<meta property="og:image:width" content="1200">', '<meta property="og:image:width" content="460">')
+      .replace('<meta property="og:image:height" content="630">', '<meta property="og:image:height" content="460">')
+      .replace('<meta name="twitter:card" content="summary_large_image">', '<meta name="twitter:card" content="summary">'),
+  },
+  0);
+
+testFiles('an og:image that is not an image fails the build',
+  { 'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com/robots.txt') },
+  1, 'robots.txt is not a PNG or JPEG this check can measure');
+
+// B30: the two PNG size fields sit side by side, so a non-square image is the
+// only kind that notices them swapped. The header is all the check reads.
+const pngHeader = (width: number, height: number): Buffer => {
+  const header = Buffer.alloc(33);
+  Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(header);
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(height, 20);
+  return header;
+};
+testFiles('a PNG og:image is measured width first',
+  {
+    'static/image/social-card.png': pngHeader(1200, 630),
+    'index.html': originalIndexHtml.replaceAll(CARD_URL, CARD_URL.replace('.jpg', '.png')),
+  },
+  0);
+
+testFiles('a PNG og:image of another size fails the build',
+  {
+    'static/image/social-card.png': pngHeader(1200, 600),
+    'index.html': originalIndexHtml.replaceAll(CARD_URL, CARD_URL.replace('.jpg', '.png')),
+  },
+  1, 'static/image/social-card.png is 1200×600');
+
+// S51, B18: whatever the tag names, the image is either measured or reported.
+// The last invariant in the file is broken alongside the directory case, to
+// prove that a bad image no longer takes the checks after it down.
+testFiles('an og:image that names a directory fails the build without stopping it',
+  {
+    'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com/api/'),
+    'src/worker.mts': originalWorkerSource.replace("const NOT_FOUND_PATH = '/404';", "const MISSING_PAGE = '/404';"),
+  },
+  1, ['index.html og:image is https://jaredsburrows.com/api/, which is not a file', 'does not declare NOT_FOUND_PATH']);
+
+testFiles('an og:image with a double-slash path to a missing file fails the build',
+  { 'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com//static/image/gone.jpg') },
+  1, 'index.html og:image is https://jaredsburrows.com//static/image/gone.jpg, which is not a file');
+
+testFiles('an og:image that escapes the site root fails the build',
+  { 'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com/%2e%2e%2fcard.jpg') },
+  1, 'index.html og:image is https://jaredsburrows.com/%2e%2e%2fcard.jpg, which escapes the site root');
+
+testFiles('an off-origin preview image on /api/ fails the build',
+  { 'api/index.html': originalApiHtml.replaceAll(CARD_URL, 'https://example.com/card.jpg') },
+  1, `api/index.html og:image is https://example.com/card.jpg, ${OFF_ORIGIN_IMAGE}`);
+
+const ENCODED_CARD_URL = CARD_URL.replace('social-card', 'social%2Dcard');
+testFiles('a percent-encoded og:image path is decoded and measured',
+  { 'index.html': originalIndexHtml.replaceAll(CARD_URL, ENCODED_CARD_URL).replace('<meta property="og:image:width" content="1200">', '<meta property="og:image:width" content="99">') },
+  1, 'index.html declares og:image as 99×630, but static/image/social-card.jpg is 1200×630');
+
+testFiles('a percent-encoded og:image path with the right size passes',
+  { 'index.html': originalIndexHtml.replaceAll(CARD_URL, ENCODED_CARD_URL) },
+  0);
+
+// S53: some paths make the file system call itself throw, not answer "no such
+// file". Those are reported too, and the last invariant still runs.
+for (const [why, name] of [['a null byte', 'card.jpg%00'], ['an over-long file name', `${'x'.repeat(300)}.jpg`]] as const) {
+  const url = `https://jaredsburrows.com/static/image/${name}`;
+  testFiles(`an og:image path with ${why} is reported, not thrown`,
+    {
+      'index.html': originalIndexHtml.replaceAll(CARD_URL, url),
+      'src/worker.mts': originalWorkerSource.replace("const NOT_FOUND_PATH = '/404';", "const MISSING_PAGE = '/404';"),
+    },
+    1, [`index.html og:image is ${url}, which could not be read`, 'does not declare NOT_FOUND_PATH']);
+}
+
+// Root reads a file whatever its mode, so there is nothing to observe there.
+if (process.getuid?.() !== 0) {
+  testFiles('an og:image that cannot be read is reported, not thrown',
+    { [SOCIAL_CARD]: (file) => fs.chmodSync(file, 0) },
+    1, `index.html og:image is ${CARD_URL}, which could not be read`);
+}
 
 
 console.log(`\n${passed} passed, ${failed} failed`);

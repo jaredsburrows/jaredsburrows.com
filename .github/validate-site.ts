@@ -245,27 +245,24 @@ const SITE_ORIGIN = 'https://jaredsburrows.com';
 // https://jaredsburrows.com/../../etc/hosts to /etc/hosts on this origin and
 // gets a 404, so a check that passes it is a gate that fails open.
 /**
- * @param source File the reference was found in, for the message.
+ * Where in this tree a reference lands, without asking whether anything is
+ * there: checkLocal wants existence, the link-preview check a measurable file.
  * @param reference The href/src as written.
  * @param base Path of the page the reference was written on. A relative
  *   reference resolves against it, exactly as it does in a browser: `x.json`
  *   on /api/ is /api/x.json. Everything that is not a page is read from the
  *   site root, which is the default.
- * @returns The file the reference resolves to, or undefined when it resolves
- *   to nothing this site serves — which has then already been reported. Most
- *   callers only want the report; the agent skills check reads the file.
+ * @returns The path, or why there is none, worded to follow the reference.
  */
-const checkLocal = (source: string, reference: string, base = '/'): string | undefined => {
+const resolveLocal = (reference: string, base = '/'): { target: string } | { problem: string } => {
   let url;
   try {
     url = new URL(reference, `${SITE_ORIGIN}${base}`);
   } catch {
-    bad(`${source} references ${reference}, which is not a URL any client can resolve`);
-    return;
+    return { problem: 'which is not a URL any client can resolve' };
   }
   if (url.origin !== SITE_ORIGIN) {
-    bad(`${source} references ${reference}, which resolves to ${url.origin} — this site can only serve its own origin`);
-    return;
+    return { problem: `which resolves to ${url.origin} — this site can only serve its own origin` };
   }
   // Decode before the containment check, not after: `%2e%2e%2f` is one opaque
   // segment to the URL parser and only becomes `../` here.
@@ -273,19 +270,33 @@ const checkLocal = (source: string, reference: string, base = '/'): string | und
   try {
     pathname = decodeURIComponent(url.pathname);
   } catch {
-    bad(`${source} references ${reference}, whose path is not valid percent-encoding`);
-    return;
+    return { problem: 'whose path is not valid percent-encoding' };
   }
   const target = path.resolve(root, `.${pathname}`);
   if (target !== root && !target.startsWith(root + path.sep)) {
-    bad(`${source} references ${reference}, which escapes the site root — no client can fetch a path outside this origin`);
+    return { problem: 'which escapes the site root — no client can fetch a path outside this origin' };
+  }
+  return { target };
+};
+/**
+ * @param source File the reference was found in, for the message.
+ * @param reference The href/src as written.
+ * @param base See resolveLocal.
+ * @returns The file the reference resolves to, or undefined when it resolves
+ *   to nothing this site serves — which has then already been reported. Most
+ *   callers only want the report; the agent skills check reads the file.
+ */
+const checkLocal = (source: string, reference: string, base = '/'): string | undefined => {
+  const resolved = resolveLocal(reference, base);
+  if ('problem' in resolved) {
+    bad(`${source} references ${reference}, ${resolved.problem}`);
     return;
   }
-  if (!fs.existsSync(target)) {
+  if (!fs.existsSync(resolved.target)) {
     bad(`${source} references missing file ${reference}`);
     return;
   }
-  return target;
+  return resolved.target;
 };
 // An absolute URL back to this origin names a file in this tree just as surely
 // as a relative path does. og:image and twitter:image have to be absolute for
@@ -492,6 +503,88 @@ for (const [file, html, pathname] of INDEXABLE_PAGES) {
 for (const loc of sitemapLocs) {
   if (!INDEXABLE_PAGES.some(([, , pathname]) => loc === `${SITE_ORIGIN}${pathname}`)) {
     bad(`sitemap.xml lists ${loc}, which is not the canonical URL of any page checked here — add the page to INDEXABLE_PAGES in validate-site.ts, or drop the entry`);
+  }
+}
+
+// --- The link-preview image is what its tags say it is. og:image:width and
+// og:image:height exist so a scraper can lay a preview out before it has
+// fetched the image, which means a wrong pair is believed; twitter:image is
+// the same picture for the one consumer that reads its own tag first; and
+// summary_large_image is a wide layout, so an image that is not wide gets
+// cropped or demoted to the small card. All of it is hand-written next to a
+// binary nobody opens, so the file is measured here instead.
+/** Pixel size of a PNG or JPEG from its header, or undefined for anything else. */
+const imageSize = (file: string): { width: number, height: number } | undefined => {
+  const data = fs.readFileSync(file);
+  // PNG: an 8-byte signature, then IHDR, whose first two fields are the size.
+  if (data.length >= 24 && data.readUInt32BE(0) === 0x89504e47) {
+    return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
+  }
+  // JPEG: a run of length-prefixed segments. The frame header (SOF0-SOF15,
+  // less the three codes in that range that are not frames) carries the size.
+  if (data.length >= 4 && data.readUInt16BE(0) === 0xffd8) {
+    let offset = 2;
+    while (offset + 9 <= data.length && data[offset] === 0xff) {
+      const marker = data[offset + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        return { height: data.readUInt16BE(offset + 5), width: data.readUInt16BE(offset + 7) };
+      }
+      offset += 2 + data.readUInt16BE(offset + 2);
+    }
+  }
+  return undefined;
+};
+for (const [file, html, pathname] of INDEXABLE_PAGES) {
+  const metaTags = startTags(html).filter((tag) => /^<meta\b/i.test(tag));
+  const metaContent = (attribute: string, name: string): string | undefined => {
+    const tag = metaTags.find((candidate) => attributeOf(candidate, attribute)?.toLowerCase() === name);
+    return tag === undefined ? undefined : attributeOf(tag, 'content');
+  };
+  const image = metaContent('property', 'og:image');
+  if (image === undefined) {
+    bad(`${file} has no og:image — a shared link to ${SITE_ORIGIN}${pathname} previews with no picture`);
+    continue;
+  }
+  if (metaContent('name', 'twitter:image') !== image) {
+    bad(`${file} twitter:image is not its og:image — one picture is named in two tags and they disagree\n      og:image:      ${image}\n      twitter:image: ${metaContent('name', 'twitter:image')}`);
+  }
+  // Measured or reported, never skipped: the reference check above passes over
+  // an off-origin URL, and it takes a directory for a file (S51).
+  const reference = sameOriginPath(image);
+  if (reference === undefined) {
+    bad(`${file} og:image is ${image}, which is not an absolute URL on ${SITE_ORIGIN} — a scraper needs an absolute URL, and this check can only measure a file in this tree`);
+    continue;
+  }
+  const resolved = resolveLocal(reference);
+  if ('problem' in resolved) {
+    bad(`${file} og:image is ${image}, ${resolved.problem}`);
+    continue;
+  }
+  const { target } = resolved;
+  const name = path.relative(root, target);
+  let size;
+  // statSync belongs in here too: throwIfNoEntry covers a missing file only,
+  // and a null byte, an over-long name or a symlink loop still throws (S53).
+  try {
+    if (!fs.statSync(target, { throwIfNoEntry: false })?.isFile()) {
+      bad(`${file} og:image is ${image}, which is not a file this site serves — a shared link would preview with no picture`);
+      continue;
+    }
+    size = imageSize(target);
+  } catch (error) {
+    bad(`${file} og:image is ${image}, which could not be read: ${messageOf(error)}`);
+    continue;
+  }
+  if (!size) {
+    bad(`${file} og:image is ${image}, but ${name} is not a PNG or JPEG this check can measure — a link preview needs a raster image`);
+    continue;
+  }
+  const declared = `${metaContent('property', 'og:image:width')}×${metaContent('property', 'og:image:height')}`;
+  if (declared !== `${size.width}×${size.height}`) {
+    bad(`${file} declares og:image as ${declared}, but ${name} is ${size.width}×${size.height} — a scraper lays the preview out from the declared size before it fetches the image`);
+  }
+  if (metaContent('name', 'twitter:card') === 'summary_large_image' && size.width < size.height * 1.5) {
+    bad(`${file} asks for summary_large_image, but ${name} is ${size.width}×${size.height} — the large card is a wide frame (about 1.91:1), so this image would be cropped to fit or shown as the small card instead`);
   }
 }
 
@@ -1930,4 +2023,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
