@@ -252,19 +252,21 @@ test('If-Modified-Since rides along, and nothing else does', async () => {
   assert.equal(response.status, 304);
 });
 
-test('a conditional request from a browser still revalidates the HTML', async () => {
+test('a conditional request from a browser reaches the asset router without its conditionals', async () => {
   const env = homepage();
   const browserAccept = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
   const response = await worker.fetch(new Request('https://jaredsburrows.com/', {
-    headers: { accept: browserAccept, 'if-none-match': HTML_ETAG },
+    headers: { accept: browserAccept, 'if-none-match': HTML_ETAG, 'if-modified-since': 'Thu, 01 Jan 2026 00:00:00 GMT' },
   }), env);
 
-  assert.equal(response.status, 304);
-  assert.equal(response.body, null);
-  assert.equal(response.headers.get('etag'), HTML_ETAG);
-  assert.deepEqual(env.requests.map((request) => new URL(request.url).pathname), ['/'],
-    'the HTML path forwards the original request, untouched, as it always did');
-  assert.equal(env.requests[0].headers.get('accept'), browserAccept);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), '<!DOCTYPE html>');
+  const [subrequest] = env.requests;
+  assert.equal(env.requests.length, 1);
+  assert.equal(subrequest.url, 'https://jaredsburrows.com/');
+  assert.equal(subrequest.headers.get('if-none-match'), null);
+  assert.equal(subrequest.headers.get('if-modified-since'), null);
+  assert.equal(subrequest.headers.get('accept'), browserAccept, 'the rest of the request is forwarded as it came');
 });
 
 test('a missing twin falls through to HTML rather than failing the homepage', async () => {
@@ -280,13 +282,13 @@ test('a missing twin falls through to HTML rather than failing the homepage', as
     'the twin is tried first, and the HTML is the fallback');
 });
 
-test('a 304 is handed back with no body', async () => {
+test('a 304 the asset router sends unasked is handed back with no body', async () => {
   const env = stubAssets({
     '/': new Response(null, { status: 304, headers: { etag: '"abc"', vary: 'Accept' } }),
   });
   const response = await worker.fetch(new Request('https://jaredsburrows.com/'), env);
 
-  // Re-wrapping a 304 with a body throws, which would turn every revalidation into a 500.
+  // Re-wrapping a 304 with a body throws, which would turn it into a 500.
   assert.equal(response.status, 304);
   assert.equal(response.headers.get('etag'), '"abc"');
   assert.equal(response.headers.get('vary'), 'Accept', '_headers is what puts Vary on this one');
@@ -478,23 +480,39 @@ test('the markdown homepage gets no nonce', async () => {
   assert.equal(response.headers.get('content-security-policy'), POLICY);
 });
 
-// The stored page keeps the nonce it arrived with; a policy on the 304, with
-// another nonce or none, would replace the header and leave the body behind.
-test('a 304 for an HTML page carries no CSP, and keeps the rest', async () => {
-  const env = stubAssets({ '/': page({ etag: HTML_ETAG, vary: 'Accept' }), '/api/': page({ etag: HTML_ETAG }) });
+// S61: a 304 would leave the stored page on the policy it arrived with, since
+// an ETag covers the file and not its headers.
+test('an HTML page is always sent whole, with the current policy', async () => {
+  const env = stubAssets({ '/': page({ etag: HTML_ETAG }), '/api/': page({ etag: HTML_ETAG }) });
   for (const path of ['/', '/api/']) {
     const response = await worker.fetch(new Request(`https://jaredsburrows.com${path}`, { headers: { 'if-none-match': HTML_ETAG } }), env);
-    assert.equal(response.status, 304);
-    assert.equal(response.headers.get('content-security-policy'), null);
-    assert.equal(response.headers.get('etag'), HTML_ETAG);
+    assert.equal(response.status, 200, path);
+    assert.match(response.headers.get('content-security-policy') ?? '', NONCED, path);
+    assert.equal(await response.text(), '<!DOCTYPE html>', path);
+  }
+});
+
+// S62: a shared cache would hand one visitor's nonce to the next.
+test('a response with a nonce is private, for as long as it was cacheable', async () => {
+  const env = stubAssets({
+    '/': page({ 'cache-control': UNCACHEABLE }),
+    '/api/': page({ 'cache-control': 'public, max-age=3600' }),
+    '/404': page({ 'cache-control': UNCACHEABLE }),
+  });
+  for (const [path, expected] of [
+    ['/', 'private, max-age=0, must-revalidate'],
+    ['/api/', 'private, max-age=3600'],
+    ['/404', 'private, max-age=0, must-revalidate'],
+  ]) {
+    const response = await worker.fetch(new Request(`https://jaredsburrows.com${path}`), env);
+    assert.equal(response.headers.get('cache-control'), expected, path);
   }
 });
 
 test('/api/ keeps its own headers and does not vary on Accept', async () => {
-  const env = stubAssets({ '/api/': page({ 'cache-control': 'public, max-age=3600', allow: 'GET, HEAD' }) });
+  const env = stubAssets({ '/api/': page({ allow: 'GET, HEAD' }) });
   const response = await worker.fetch(new Request('https://jaredsburrows.com/api/', { headers: { accept: 'text/markdown' } }), env);
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get('cache-control'), 'public, max-age=3600');
   assert.equal(response.headers.get('allow'), 'GET, HEAD');
   assert.equal(response.headers.get('vary'), null, 'only / has two representations');
   assert.equal(await response.text(), '<!DOCTYPE html>');

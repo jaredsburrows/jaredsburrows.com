@@ -88,12 +88,11 @@ const UNCACHEABLE = 'public, max-age=0, must-revalidate';
 
 /**
  * Statuses whose responses carry no body. `new Response()` throws when given one
- * of these together with a body, so a blind re-wrap would turn a revalidation
- * into a 500, and both paths below say what they do about it: the HTML path
- * hands the asset router's response back with no body (safe — `_headers` has
- * already put `Vary: Accept` on `/`), while the markdown path must re-wrap, because the
- * media type it claims is not the one the asset was served as, and so passes a
- * null body explicitly.
+ * of these together with a body, so a blind re-wrap would turn one into a 500.
+ * The HTML path asks for none (it forwards no conditionals) and would hand one
+ * back as it came. The markdown path does answer 304, and must re-wrap it,
+ * because the media type it claims is not the one the asset was served as, so it
+ * passes a null body explicitly.
  */
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
@@ -254,6 +253,11 @@ const CSP = 'content-security-policy';
  * `_headers` would be the same for everyone, and so would allow any injected
  * script that bothered to read it.
  *
+ * So the response is for one visitor: `public` in Cache-Control becomes
+ * `private`, or a shared cache could hand the nonce to the next one. A
+ * browser's own copy is fine, because the header and the script are stored
+ * together. Done here and not in `_headers`, which knows nothing of the nonce.
+ *
  * Anything that is not HTML, or has no `script-src` to add to, is left alone.
  *
  * @param headers Changed in place.
@@ -265,21 +269,8 @@ export function addScriptNonce(headers: Headers): void {
   headers.set(CSP, policy.split(';')
     .map((directive) => (directive.trim().split(/\s+/)[0] === 'script-src' ? `${directive} 'nonce-${nonce}'` : directive))
     .join(';'));
-}
-
-/**
- * A 304 for an HTML page, without its CSP.
- *
- * A cache updates what it stored with the headers of a 304. The stored page has
- * the nonce of the response it came in, in its header and in the script
- * Cloudflare injected, and the asset router's 304 carries the policy with no
- * nonce at all: taking it would block that script. Leaving the header out keeps
- * the stored pair together.
- */
-function notModified(response: Response): Response {
-  const headers = new Headers(response.headers);
-  headers.delete(CSP);
-  return new Response(null, { status: response.status, statusText: response.statusText, headers });
+  const caching = headers.get('cache-control');
+  if (caching) headers.set('cache-control', caching.replace(/\bpublic\b/i, 'private'));
 }
 
 /**
@@ -388,8 +379,13 @@ export default {
       }
     }
 
-    const response = await env.ASSETS.fetch(request);
-    if (response.status === 304) return notModified(response);
+    // Without the conditionals, so the answer is the whole page and never a 304.
+    // An ETag covers the file and not its headers: a 304 would leave a stored
+    // page on the policy it arrived with, and a new policy on the 304 would not
+    // match the nonce already in the stored page.
+    const pageHeaders = new Headers(request.headers);
+    for (const name of CONDITIONAL_HEADERS) pageHeaders.delete(name);
+    const response = await env.ASSETS.fetch(new Request(request, { headers: pageHeaders }));
     if (NULL_BODY_STATUSES.has(response.status)) return response;
     const headers = new Headers(response.headers);
     // Only `/` has a second representation. `/api/` comes through here for the

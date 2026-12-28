@@ -78,13 +78,23 @@ const homeJs = read('static/js/home.js');
 // --- CSP parity: _headers is production, the meta tag is the GH Pages mirror.
 // frame-ancestors is header-only by spec, so it may exist only in _headers.
 /**
+ * Reads a policy the way a browser does: directive names in any case, and the
+ * first of two with one name. A second is reported, because it is ignored.
+ *
+ * @param where The policy's name in a message.
  * @returns Directive name to its sorted source list.
  */
-const parseCsp = (csp: string): Map<string, string[]> => {
+const parseCsp = (csp: string, where: string): Map<string, string[]> => {
   const directives = new Map<string, string[]>();
   for (const part of csp.split(';')) {
-    const [name, ...sources] = part.trim().split(/\s+/);
-    if (name) directives.set(name, sources.sort());
+    const [written, ...sources] = part.trim().split(/\s+/);
+    const name = written.toLowerCase();
+    if (!name) continue;
+    if (directives.has(name)) {
+      bad(`${where} has ${name} twice — a browser obeys the first and ignores the second. Keep one`);
+      continue;
+    }
+    directives.set(name, sources.sort());
   }
   return directives;
 };
@@ -94,9 +104,9 @@ const headerMatch = headers.match(/^\s*Content-Security-Policy:\s*(.+)$/m);
 if (!metaMatch) bad('index.html: meta CSP tag not found');
 if (!headerMatch) bad('_headers: Content-Security-Policy line not found');
 
-const headerCsp: Map<string, string[]> = headerMatch ? parseCsp(headerMatch[1]) : new Map();
+const headerCsp: Map<string, string[]> = headerMatch ? parseCsp(headerMatch[1], '_headers CSP') : new Map();
 if (metaMatch && headerMatch) {
-  const metaCsp = parseCsp(metaMatch[1]);
+  const metaCsp = parseCsp(metaMatch[1], 'index.html meta CSP');
   // The one difference allowed, and required: the meta tag's script-src is the
   // header's with 'unsafe-inline' where the hashes are. Both policies apply to
   // the page, and the script Cloudflare injects can satisfy a hash or a nonce
@@ -463,6 +473,14 @@ const inlineBodies = (html: string, name: 'script' | 'style'): string[] => {
   }
   return bodies;
 };
+// Everything else these two may name. A list, and not a search for the values
+// known to be bad: data:, https: or a hash of another length would each let in
+// code nobody here wrote. A browser reads keywords in any case; this does not,
+// so one in another case is refused too.
+const CODE_SOURCES = {
+  script: ["'self'", 'https://static.cloudflareinsights.com', 'https://*.googletagmanager.com'],
+  style: ["'self'"],
+};
 const HTML_PAGES = [['index.html', indexHtml], ['404.html', notFoundHtml], ['api/index.html', apiHtml]];
 for (const name of ['script', 'style'] as const) {
   const directive = `${name}-src`;
@@ -478,11 +496,16 @@ for (const name of ['script', 'style'] as const) {
     }
   }
   for (const source of sources) {
-    if (source.startsWith("'sha256-") && !needed.has(source)) {
+    if (needed.has(source) || CODE_SOURCES[name].includes(source)) continue;
+    if (source.startsWith("'sha256-")) {
       bad(`_headers CSP ${directive} lists ${source}, which matches no inline <${name}> on any page — remove it`);
+    } else {
+      bad(`_headers CSP ${directive} lists ${source} — inline code is allowed by hash alone (src/worker.mts adds the one nonce, new per response), and other files only from ${CODE_SOURCES[name].join(', ')}. For a new host, add it to CODE_SOURCES as well`);
     }
-    if (source === "'unsafe-inline'" || source.startsWith("'nonce-")) {
-      bad(`_headers CSP ${directive} lists ${source} — inline code is allowed by hash here, and a nonce is only worth something when src/worker.mts makes a new one per response`);
+  }
+  for (const override of [`${directive}-elem`, `${directive}-attr`]) {
+    if (headerCsp.has(override)) {
+      bad(`_headers CSP sets ${override}, which overrides ${directive} and so the hashes in it — remove it`);
     }
   }
 }

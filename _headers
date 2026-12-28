@@ -41,10 +41,8 @@
 #
 # Vary: Accept because / has two representations: src/worker.mjs answers
 # Accept: text/markdown with /index.md and every other request with this HTML.
-# The Worker sets the same header on the responses it builds, but not on the
-# ones it must hand back untouched — a 304 has no body to re-wrap — and those
-# come from the asset router, which is exactly what applies this file. Keeping
-# it here also means / keeps varying if the Worker is ever rolled back. It is
+# The Worker sets the same header on the responses it builds. Keeping it here
+# means / keeps varying if the Worker is ever rolled back. It is
 # the only Vary in the file, so nothing joins with it, and the Worker appends to
 # an existing value rather than repeating it.
 #

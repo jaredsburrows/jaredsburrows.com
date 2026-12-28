@@ -364,6 +364,34 @@ testFiles("'unsafe-inline' back in script-src fails the build",
 testFiles('a constant nonce in _headers fails the build',
   { '_headers': originalHeaders.replace(SCRIPT_SRC, () => `${SCRIPT_SRC} 'nonce-abc123'`) },
   1, "CSP script-src lists 'nonce-abc123'");
+// S60, B36: each of these lets inline code run again while every hash is still
+// in place. The meta tag repeats what it has to, so nothing else is wrong.
+for (const [what, directive] of [
+  ['script-src-elem', " script-src-elem 'self' 'unsafe-inline'"],
+  ['script-src-attr', " script-src-attr 'unsafe-inline'"],
+  ['style-src-elem', " style-src-elem 'self' 'unsafe-inline'"],
+  ['style-src-attr', " style-src-attr 'unsafe-inline'"],
+  ['Script-Src-Elem', " Script-Src-Elem 'self' 'unsafe-inline'"],
+] as const) {
+  testFiles(`a ${what} directive fails the build`,
+    withPolicy(" object-src 'none'", `${directive}; object-src 'none'`),
+    1, `sets ${what.toLowerCase()}, which overrides`);
+}
+// A browser obeys the first of two and ignores the second.
+testFiles('a looser script-src ahead of the real one fails the build',
+  { '_headers': originalHeaders.replace(SCRIPT_SRC, () => ` script-src 'self' 'unsafe-inline';${SCRIPT_SRC}`) },
+  1, '_headers CSP has script-src twice');
+testFiles('a repeated directive in the meta tag fails the build',
+  { 'index.html': originalIndexHtml.replace("; object-src 'none'", "; object-src 'none'; Object-Src 'self'") },
+  1, 'index.html meta CSP has object-src twice');
+for (const source of ['data:', 'https:', "'sha384-AAAA'", "'UNSAFE-INLINE'", "'unsafe-eval'", 'https://example.com']) {
+  testFiles(`${source} in script-src fails the build`,
+    withPolicy(' https://static.cloudflareinsights.com https://*.googletagmanager.com; style-src', ` https://static.cloudflareinsights.com https://*.googletagmanager.com ${source}; style-src`),
+    1, `CSP script-src lists ${source}`);
+}
+testFiles('a host in style-src fails the build',
+  withPolicy(STYLE_SRC, `${STYLE_SRC} https://example.com`),
+  1, 'CSP style-src lists https://example.com');
 for (const [what, from, to] of [
   ['with hashes', "script-src 'self' 'unsafe-inline'", `${SCRIPT_SRC.trim().split(' https://')[0]}`],
   ["without 'unsafe-inline'", "script-src 'self' 'unsafe-inline'", "script-src 'self'"],
