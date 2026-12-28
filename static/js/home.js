@@ -46,13 +46,13 @@
         frame.title = title;
         frame.setAttribute('loading', 'lazy');
         frame.setAttribute('allow', allow);
-        frame.setAttribute('allowfullscreen', '');
         frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
         return frame;
     };
     const card = (href, thumb, label) => {
         const link = el('a', 'talk-ext');
         Object.assign(link, { href, target: '_blank', rel: 'noopener' });
+        link.setAttribute('aria-describedby', 'new-tab');
         const img = el('img');
         img.src = thumb;
         img.alt = '';

@@ -40,34 +40,48 @@
          homepage's render-blocking stylesheet does not carry rules only this
          page uses. style-src allows 'unsafe-inline' (see _headers). -->
     <style>
-      /* home.css styles links only where the homepage has them (.meta, the
-         talk panels, the footer), so the ones in this page's prose fell
-         through to the browser default: blue, and visited purple on the dark
-         background. Same three declarations as those rules, except that a
-         link inside a sentence gets a full-strength underline: its color is
-         too close to the text around it to mark it as a link alone, and the
-         homepage's quiet underline is no stronger. */
-      .api a {
-        color: var(--link);
-        text-decoration: none;
-        border-bottom: 1px solid var(--link-underline);
+      /* Each section is one item of .wrap's column, so the space inside it is
+         set here alone; browser margins used to add to the column's gap. */
+      .api section > :not(h2) {
+        margin: 0;
+        font-size: 16px;
+        line-height: 1.6;
+        color: var(--text-2);
       }
-      .api p a {
-        border-bottom-color: currentColor;
-      }
-      .api pre {
-        overflow-x: auto;
-        padding: 0.75rem 1rem;
-        border: 1px solid currentColor;
-        border-radius: 4px;
-        opacity: 0.95;
+      .api code {
+        font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+        font-size: 14px;
       }
       .api dt {
-        font-weight: 600;
-        margin-top: 1rem;
+        color: var(--text);
       }
       .api dd {
-        margin-left: 0;
+        margin: 0;
+      }
+      .api dd + dt {
+        margin-top: 14px;
+      }
+      /* The last two layers are the scroll cue: a shade on each edge that
+         stays put, under a cover that scrolls away with the text. An edge is
+         shaded exactly while there is more code past it. */
+      .api section > pre {
+        overflow-x: auto;
+        margin-bottom: 14px;
+        padding: 12px 16px;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background:
+          linear-gradient(to right, var(--bg) 24px, transparent 48px) local,
+          linear-gradient(to left, var(--bg) 24px, transparent 48px) local,
+          linear-gradient(to right, var(--link-underline), transparent 16px) scroll,
+          linear-gradient(to left, var(--link-underline), transparent 16px) scroll;
+      }
+      .api pre code {
+        font-size: 13px;
+      }
+      .api pre:focus-visible {
+        outline: 2px solid var(--link);
+        outline-offset: 2px;
       }
     </style>
   </head>
@@ -84,29 +98,34 @@
         </div>
       </div>
 
-      <h2>Endpoints</h2>
-      <dl>
-        <dt><code>GET /api/talks.json</code></dt>
-        <dd>Every talk, newest first. Small and unpaginated by design.</dd>
+      <section>
+        <h2>Endpoints</h2>
+        <dl>
+          <dt><code>GET /api/talks.json</code></dt>
+          <dd>Every talk, newest first. Small and unpaginated by design.</dd>
 
-        <dt><code>GET /api/health.json</code></dt>
-        <dd>
-          An availability probe. Because this API is static files on a CDN, a
-          200 here means the edge is serving the site — it is not a check of
-          downstream dependencies, because there are none.
-        </dd>
-      </dl>
+          <dt><code>GET /api/health.json</code></dt>
+          <dd>
+            An availability probe. Because this API is static files on a CDN, a
+            200 here means the edge is serving the site — it is not a check of
+            downstream dependencies, because there are none.
+          </dd>
+        </dl>
+      </section>
 
-      <h2>What this API is not</h2>
-      <p>
-        It is served as static assets from Cloudflare's edge, so
-        <code>GET</code> is the only method that does anything. There is no
-        write surface, no authentication, no API key and no rate limiting.
-        Responses are cacheable for an hour.
-      </p>
+      <section>
+        <h2>What this API is not</h2>
+        <p>
+          It is served as static assets from Cloudflare's edge, so
+          <code>GET</code> is the only method that does anything. There is no
+          write surface, no authentication, no API key and no rate limiting.
+          Responses are cacheable for an hour.
+        </p>
+      </section>
 
-      <h2>Example</h2>
-      <pre><code>$ curl https://jaredsburrows.com/api/talks.json
+      <section>
+        <h2>Example</h2>
+        <pre tabindex="0" role="region" aria-label="Example request and response"><code>$ curl https://jaredsburrows.com/api/talks.json
 
 {
   "talks": [
@@ -121,21 +140,24 @@
     }
   ]
 }</code></pre>
-      <p>
-        Each talk carries <code>speakerdeck</code>, <code>youtube</code>, or
-        both. <code>date</code>, <code>title</code> and <code>where</code> are
-        always present; the rest are optional.
-      </p>
+        <p>
+          Each talk carries <code>speakerdeck</code>, <code>youtube</code>, or
+          both. <code>date</code>, <code>title</code> and <code>where</code> are
+          always present; the rest are optional.
+        </p>
+      </section>
 
-      <h2>Machine-readable description</h2>
-      <p>
-        The API is described by
-        <a href="/api/openapi.json">an OpenAPI 3.1 document</a> and is
-        discoverable through the
-        <a href="/.well-known/api-catalog">API catalog</a> at
-        <code>/.well-known/api-catalog</code>, per
-        <a href="https://www.rfc-editor.org/rfc/rfc9727">RFC 9727</a>.
-      </p>
+      <section>
+        <h2>Machine-readable description</h2>
+        <p>
+          The API is described by
+          <a href="/api/openapi.json">an OpenAPI 3.1 document</a> and is
+          discoverable through the
+          <a href="/.well-known/api-catalog">API catalog</a> at
+          <code>/.well-known/api-catalog</code>, per
+          <a href="https://www.rfc-editor.org/rfc/rfc9727">RFC 9727</a>.
+        </p>
+      </section>
 
       <div class="meta">
         <a href="/">go to the homepage</a>

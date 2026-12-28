@@ -230,6 +230,16 @@ test('every cross-origin iframe in the mounted page carries a referrerpolicy', (
   }
 });
 
+// `allow` already grants it, and Chrome logs a warning for each frame that
+// carries both spellings.
+test('every embed grants fullscreen through allow alone', () => {
+  for (const { frame, src } of crossOriginIframes()) {
+    assert.ok((frame.getAttribute('allow') ?? '').split(';').some((feature) => feature.trim() === 'fullscreen'),
+      `iframe ${src} does not allow fullscreen`);
+    assert.equal(frame.hasAttribute('allowfullscreen'), false, `iframe ${src} also sets allowfullscreen`);
+  }
+});
+
 test('every element in the mounted page that sets a referrerpolicy sets an allowed one', () => {
   const carriers = referrerPolicyCarriers();
   assert.ok(carriers.length > 0, 'the mounted page sets referrerpolicy on nothing at all');

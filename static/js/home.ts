@@ -84,10 +84,9 @@
     // their player uses, so the slide deck gets no EME (a Widevine
     // device-identifier surface) or picture-in-picture. Not a live hole —
     // `allow` can only hand a frame permissions this document already holds.
-    // `allowfullscreen` below is the legacy alias, and only applies when
-    // `allow` omits fullscreen; both players use it, so both lists keep it.
+    // Both players use fullscreen, so both lists keep it. `allowfullscreen` is
+    // not set: `allow` wins over it, and Chrome logs a warning for the pair.
     frame.setAttribute('allow', allow);
-    frame.setAttribute('allowfullscreen', '');
     // Not redundant with the _headers Referrer-Policy: that one belongs to the
     // document, and a Cloudflare zone rule rewrote it to same-origin in
     // September 2026, stripping the referer cross-origin and leaving YouTube's
@@ -101,6 +100,7 @@
   const card = (href: string, thumb: string, label: string): HTMLAnchorElement => {
     const link = el('a', 'talk-ext');
     Object.assign(link, { href, target: '_blank', rel: 'noopener' });
+    link.setAttribute('aria-describedby', 'new-tab');
     const img = el('img');
     img.src = thumb;
     img.alt = '';

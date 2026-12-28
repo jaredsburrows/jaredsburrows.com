@@ -198,6 +198,45 @@ test('home.css alone makes an unwired row look inert and its panel reachable', (
     'without home.js nothing makes the panels inert, so Tab reaches links inside a panel that stays collapsed');
 });
 
+test('home.css lays the talks open when home.js never enables the rows', () => {
+  const opener = declared(homeCss, '.talk:has(.talk-row:disabled) .talk-panel', 'animation');
+  assert.equal(opener, 'lay-open 0s 3s forwards', 'with scripting on and home.js missing, every abstract stays collapsed');
+  assert.match(homeCss, /@keyframes lay-open \{\s*to \{\s*grid-template-rows: 1fr;/, 'the animation does not open the panel');
+  assert.equal(declared(homeCss, '.talk-row:disabled .tg', 'animation'), 'drop-glyph 0s 3s forwards');
+});
+
+// The underline is what marks a link inside a sentence, so it is held to the
+// 3:1 WCAG asks of anything that carries meaning, against both page colors.
+test('the link underline has at least 3:1 contrast in both themes', () => {
+  const pair = (token: string): string[] =>
+    [...(homeCss.match(new RegExp(`--${token}: light-dark\\((#[0-9a-f]{6}), (#[0-9a-f]{6})\\)`)) ?? [])].slice(1);
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
+      .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const underline = pair('link-underline');
+  const background = pair('bg');
+  assert.equal(underline.length, 2);
+  assert.equal(background.length, 2);
+  underline.forEach((color, theme) => {
+    const [dark, light] = [luminance(color), luminance(background[theme])].sort((a, b) => a - b);
+    const ratio = (light + 0.05) / (dark + 0.05);
+    assert.ok(ratio >= 3, `${color} on ${background[theme]} is ${ratio.toFixed(2)}:1`);
+  });
+});
+
+test('the code sample on /api/ can be scrolled from the keyboard and says what it is', () => {
+  const { document } = new JSDOM(read('api/index.html'), { url: `${SITE_ORIGIN}/api/` }).window;
+  const samples = [...document.querySelectorAll('pre')];
+  assert.ok(samples.length > 0, 'fixture assumption broken: /api/ has no code sample');
+  for (const sample of samples) {
+    assert.equal(sample.tabIndex, 0);
+    assert.equal(sample.getAttribute('role'), 'region');
+    assert.ok(sample.getAttribute('aria-label'), 'a region with no name is not announced');
+  }
+});
+
 // --- Scripting on: index.html parsed at the site origin, its own deferred
 // scripts served from the working tree and run in order, everything
 // third-party answered with an empty 200. Offline and deterministic.
