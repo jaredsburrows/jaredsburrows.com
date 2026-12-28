@@ -11,6 +11,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.browser.json",
+    "refresh-stats": "node .github/refresh-stats.mts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json --noEmit && tsc -p tsconfig.jsdom.json"
   },
   "devDependencies": {
