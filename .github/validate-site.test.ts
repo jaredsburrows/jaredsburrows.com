@@ -1980,9 +1980,10 @@ for (const [what, from, to, message] of [
 // --- One spelling per profile, and what the llms.txt index has to reach.
 const LINKEDIN = 'https://www.linkedin.com/in/jaredsburrows';
 for (const [name, text] of [['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
-  assert.ok(text.includes(LINKEDIN), `fixture assumption broken: ${name} no longer links ${LINKEDIN}`);
+  const respelled = text.replace(LINKEDIN, LINKEDIN.replace('www.', ''));
+  assert.notEqual(respelled, text, `fixture assumption broken: ${name} no longer links ${LINKEDIN}`);
   testFiles(`a second spelling of a profile URL in ${name} fails the build`,
-    { [name]: text.replace(LINKEDIN, LINKEDIN.replace('www.', '')) },
+    { [name]: respelled },
     1, 'one profile, one URL');
 }
 testFiles('a trailing slash is a second spelling too',
