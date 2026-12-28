@@ -1840,11 +1840,6 @@ const withTalkData = (from: string, to: string): Record<string, string> => {
     'index.md': originalIndexMd.replaceAll(from, () => to),
   };
 };
-// index.html writes a talk twice: escaped in the markup, raw in the JSON-LD.
-const indexHtmlWith = (from: string, escaped: string, raw: string): string => originalIndexHtml
-  .split(/(<script type="application\/ld\+json">[\s\S]*?<\/script>)/)
-  .map((part, index) => part.replaceAll(from, () => (index % 2 === 1 ? raw : escaped)))
-  .join('');
 
 testFiles('a talk row edited in index.html alone fails the build',
   { 'index.html': originalIndexHtml.replace('<span class="vn">GDG SF Meetup</span>', '<span class="vn">GDG San Francisco</span>') },
@@ -1903,7 +1898,7 @@ testFiles('the rendered list inside a comment does not vouch for an edited live 
 // Escaping has one spelling. Both halves: the escaped page passes, and the
 // same text written raw — which a browser would parse as a tag — does not.
 testFiles('talk text is compared in its escaped form',
-  { ...withTalkData('Gradle Summit', 'R&D <Summit>'), 'index.html': indexHtmlWith('Gradle Summit', 'R&amp;D &lt;Summit&gt;', 'R&D <Summit>') },
+  { ...withTalkData('Gradle Summit', 'R&D <Summit>'), 'index.html': originalIndexHtml.replaceAll('Gradle Summit', 'R&amp;D &lt;Summit&gt;') },
   0);
 
 testFiles('unescaped talk text in index.html fails the build',
@@ -1913,7 +1908,7 @@ testFiles('unescaped talk text in index.html fails the build',
 testFiles('an ampersand in an event link is escaped in its href',
   {
     ...withTalkData('https://summit.gradle.com/', 'https://summit.gradle.com/?a=1&b=2'),
-    'index.html': indexHtmlWith('https://summit.gradle.com/', 'https://summit.gradle.com/?a=1&amp;b=2', 'https://summit.gradle.com/?a=1&b=2'),
+    'index.html': originalIndexHtml.replaceAll('https://summit.gradle.com/', 'https://summit.gradle.com/?a=1&amp;b=2'),
   },
   0);
 
@@ -1921,11 +1916,15 @@ testFiles('a talk row without its heading fails the build',
   { 'index.html': originalIndexHtml.replace('<h3>', '').replace('</h3>', '') },
   1, TALKS_DRIFT);
 
-// --- The talks in the other two places that restate them whole: the JSON-LD
-// events in the head and the entries in index.md. Each is stale alone here.
-testFiles('a talk edited in the JSON-LD alone fails the build and prints the block to paste',
-  { 'index.html': originalIndexHtml.replace('"startDate": "2017-06-22"', '"startDate": "2017-06-23"') },
-  1, ['the JSON-LD talks are not what static/js/talks.js renders to', '"startDate": "2017-06-22"'], TALKS_DRIFT);
+// --- The talks in the other two places that restate them: the slide decks in the
+// JSON-LD and the entries in index.md. Each is stale alone here.
+const DECK_DRIFT = 'the slide decks in the JSON-LD @graph are not what static/js/talks.js renders to';
+testFiles('an abstract edited in the JSON-LD alone fails the build and prints the nodes to paste',
+  { 'index.html': originalIndexHtml.replace('"abstract": "Slow builds', '"abstract": "Fast builds') },
+  1, [DECK_DRIFT, '"abstract": "Slow builds have been plaguing'], TALKS_DRIFT);
+testFiles('a slide deck missing from the JSON-LD fails the build',
+  { 'index.html': originalIndexHtml.replace('"@type": "PresentationDigitalDocument"', '"@type": "CreativeWork"') },
+  1, DECK_DRIFT);
 
 testFiles('an abstract edited in index.md alone fails the build and prints the entries to paste',
   { 'index.md': originalIndexMd.replace('Slow builds have been plaguing', 'Fast builds have been plaguing') },
@@ -1935,9 +1934,10 @@ testFiles('an abstract missing from index.md fails the build',
   { 'index.md': originalIndexMd.split('\n').filter((line) => !line.startsWith('Slow builds')).join('\n') },
   1, 'index.md: the talks are not what static/js/talks.js renders to');
 
-// Every optional field left off at once: the three renderers must agree on
-// what to omit, with no "undefined" anywhere.
-testFiles('a talk with only its required fields renders in all three copies', (() => {
+// Every optional field left off at once: the renderers must agree on
+// what to omit, with no "undefined" anywhere. No slides, so no
+// JSON-LD node either (B38).
+testFiles('a talk with only its required fields renders in every copy', (() => {
   const talk = { date: '2018-01-01', title: 'Bare Talk', where: 'Nowhere' };
   const talks = [talk, ...JSON.parse(originalTalksJson).talks];
   const row = ['<div class="talk">', '  <h3>', '    <button class="talk-row" type="button" disabled>',
@@ -1945,21 +1945,28 @@ testFiles('a talk with only its required fields renders in all three copies', ((
     '      <span class="vn">Nowhere</span>', '      <span class="tg" aria-hidden="true">+</span>', '    </button>', '  </h3>',
     '  <div class="talk-panel">', '    <div class="talk-inner">', '      <div class="talk-body">', '      </div>', '    </div>', '  </div>', '</div>',
   ].map((line) => `          ${line}\n`).join('');
-  const event = { '@context': 'https://schema.org', '@type': 'Event', name: 'Bare Talk, Nowhere', startDate: '2018-01-01', performer: { '@id': 'https://jaredsburrows.com/#person' } };
   return {
     'static/js/talks.js': `window.TALKS = ${JSON.stringify(talks)};\n`,
     'api/talks.json': JSON.stringify({ talks }),
     'index.html': originalIndexHtml
-      .replace('<div id="talks-list">\n', (open) => `${open}${row}`)
-      .replace('<script type="application/ld+json">\n      [\n', (open) => `${open}${JSON.stringify(event)},\n`),
+      .replace('<div id="talks-list">\n', (open) => `${open}${row}`),
     'index.md': originalIndexMd.replace('### The Road to Single Dex', (heading) => `### Bare Talk\n\nNowhere — 2018-01-01.\n\n${heading}`),
   };
 })(), 0);
 
-// --- The entities are one graph, held together by @id.
+// --- The entities are one @graph, held together by @id.
+testFiles('an entity moved to a script block of its own fails the build', (() => {
+  const site = originalIndexHtml.match(/ {10}\{\n {12}"@type": "WebSite",[\s\S]*?\n {10}\},\n/)?.[0] ?? '';
+  assert.ok(site, 'fixture assumption broken: the @graph has no WebSite node ten spaces deep');
+  const alone = JSON.stringify({ '@context': 'https://schema.org', ...JSON.parse(site.trim().replace(/,$/, '')) });
+  return {
+    'index.html': originalIndexHtml.replace(site, '')
+      .replace('<!-- End Schema Meta Data -->', () => `<script type="application/ld+json">${alone}</script>`),
+  };
+})(), 1, 'no WebSite whose @id is');
 for (const [what, from, to, message] of [
-  ['the Person @id', '"@id": "https://jaredsburrows.com/#person",\n        "name"', '"name"', 'no Person whose @id is'],
-  ['the WebSite @id', '"@id": "https://jaredsburrows.com/#website",\n        "name"', '"name"', 'no WebSite whose @id is'],
+  ['the Person @id', '"@id": "https://jaredsburrows.com/#person",\n            "name"', '"name"', 'no Person whose @id is'],
+  ['the WebSite @id', '"@id": "https://jaredsburrows.com/#website",\n            "name"', '"name"', 'no WebSite whose @id is'],
   ['the WebSite publisher', '"publisher": { "@id": "https://jaredsburrows.com/#person" }', '"publisher": { "@id": "https://jaredsburrows.com/#me" }', 'no WebSite whose publisher is'],
   ['the ProfilePage mainEntity', '"mainEntity": { "@id": "https://jaredsburrows.com/#person" }', '"mainEntity": { "@id": "https://jaredsburrows.com/#Person" }', 'no ProfilePage whose mainEntity is'],
   ['the ProfilePage isPartOf', '"isPartOf": { "@id": "https://jaredsburrows.com/#website" }', '"isPartOf": "https://jaredsburrows.com/"', 'no ProfilePage whose isPartOf is'],

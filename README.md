@@ -56,10 +56,10 @@ the three hand-written copies: `index.html`, `api/talks.json` (see below) and
 
 The talks are markup in `index.html`, not something `home.js` builds, so the
 list is there for a reader without JavaScript and for a crawler that runs none.
-The same talks are in the head as JSON-LD events, and in `index.md` with their
-abstracts. Each copy has one canonical form, and the check prints it — run this
+Their slide decks are in the head as JSON-LD, and the talks are in `index.md`
+with their abstracts. Each copy has one canonical form, and the check prints it — run this
 and paste each block it gives you where it says: over the `<div
-id="talks-list">` element, into the Event `<script>`, and under `## Talks`.
+id="talks-list">` element, into the JSON-LD `@graph`, and under `## Talks`.
 
 ```
 node .github/validate-site.ts
@@ -106,12 +106,15 @@ engine files the copy under the page.
 
 ### Structured data
 
-The homepage carries four JSON-LD blocks: the `Person`, the `WebSite`, a
-`ProfilePage` about the person, and the talks as `Event`s. They refer to each
-other by `@id` (`https://jaredsburrows.com/#person` and `/#website`), and CI
-fails if a reference is misspelled or a talk differs from `talks.ts`. Put only
-facts the site itself states in there. The recordings are `CreativeWork`, not
-`VideoObject`, because that type needs an upload date and none is recorded here.
+The homepage carries one JSON-LD block with one `@graph`: the `Person`, the
+`WebSite`, a `ProfilePage` about the person, and a `PresentationDigitalDocument`
+for each slide deck in `talks.ts` (two talks share a deck, so three talks make
+two nodes). They refer to each other by `@id`
+(`https://jaredsburrows.com/#person` and `/#website`), and CI fails if a
+reference is misspelled or a deck differs from `talks.ts`. Put only facts the
+site itself states in there. The talks are not `Event`s, which are for events
+people can still book, and the recordings are left out: a `VideoObject` needs an
+upload date, and none is recorded here.
 
 ### MCP server
 

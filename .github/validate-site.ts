@@ -657,7 +657,7 @@ const namesSchemaOrg = (context: unknown) => [context].flat().some((value) => {
 // Hand-written JSON-LD needs none of them: `<\/script` is the same string
 // after JSON unescaping and no tokenizer can see it.
 const SCRIPT_BREAKOUT = /<\/script[\s/>]|<!--|--!?>/i;
-/** Every top-level JSON-LD node on the homepage, for the entity checks below. */
+/** The nodes of the homepage's JSON-LD @graph, for the entity checks below. */
 const homepageEntities: any[] = [];
 for (const [file, html] of [['index.html', indexHtml], ['404.html', notFoundHtml]]) {
   const blocks = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi)];
@@ -687,7 +687,7 @@ for (const [file, html] of [['index.html', indexHtml], ['404.html', notFoundHtml
         }
       }
       checkSameOriginUrls(name, data);
-      if (file === 'index.html') homepageEntities.push(...[data].flat());
+      if (file === 'index.html' && Array.isArray(data?.['@graph'])) homepageEntities.push(...data['@graph']);
     } catch (error) {
       bad(`${name} could not be validated: ${messageOf(error)}`);
     }
@@ -837,11 +837,12 @@ if (Array.isArray(talksFromJs)) {
   }
 }
 
-// --- The homepage's structured data is one graph. Four blocks describe one
-// person, one site, one page and the talks, and what ties them together is an
-// @id written out by hand in each: a typo in one is still valid JSON-LD that
-// quietly describes a second, unrelated person. So each link is compared to the
-// one spelling.
+// --- The homepage's structured data is one @graph: the person, the site, the
+// page and the slide decks. What ties them together is an @id written out by
+// hand in each: a typo in one is still valid JSON-LD that quietly describes a
+// second, unrelated person. So each link is compared to the one spelling. They
+// are looked for in @graph alone, because nothing promises that a consumer
+// follows an @id from one script block into another.
 const PERSON_ID = `${SITE_ORIGIN}/#person`;
 const WEBSITE_ID = `${SITE_ORIGIN}/#website`;
 for (const [type, member, expected] of [
@@ -853,35 +854,34 @@ for (const [type, member, expected] of [
 ] as const) {
   const nodes = homepageEntities.filter((node) => node?.['@type'] === type);
   if (!nodes.some((node) => isDeepStrictEqual(node[member], expected))) {
-    bad(`index.html JSON-LD has no ${type} whose ${member} is ${JSON.stringify(expected)} — the Person, WebSite, ProfilePage and talks are linked by @id, and a missing or misspelled one leaves them describing unrelated things`);
+    bad(`index.html JSON-LD has no ${type} whose ${member} is ${JSON.stringify(expected)} — the Person, WebSite, ProfilePage and slide decks are linked by @id inside one @graph, and a missing or misspelled one leaves them describing unrelated things`);
   }
 }
-// The talks once more, as schema.org Events. Event is the type whose required
-// fields (name, startDate, location) are all in talks.ts. The recordings are
-// CreativeWork and not VideoObject on purpose: a VideoObject needs an
-// uploadDate, and no file here records one. The name carries the venue for the
-// same reason the link names in the markup do: two talks share a title.
-const talkEvent = (talk: Talk) => ({
-  '@context': 'https://schema.org',
-  '@type': 'Event',
-  name: `${talk.title}, ${talk.where}`,
-  startDate: talk.date,
-  ...(talk.location ? { location: { '@type': 'Place', address: talk.location } } : {}),
-  ...(talk.description ? { description: talk.description.join(' ') } : {}),
-  ...(talk.link ? { url: talk.link } : {}),
-  performer: { '@id': PERSON_ID },
-  ...(talk.speakerdeck
-    ? { workFeatured: { '@type': 'PresentationDigitalDocument', name: talk.title, url: `https://speakerdeck.com/player/${talk.speakerdeck}`, author: { '@id': PERSON_ID } } }
-    : {}),
-  ...(talk.youtube
-    ? { recordedIn: { '@type': 'CreativeWork', name: talk.title, url: `https://www.youtube.com/watch?v=${talk.youtube}` } }
-    : {}),
-});
+// The talks once more, as the documents they left behind: one node per slide
+// deck, so a deck shown at two conferences is one document, described by its
+// newest talk. Not Event: that markup is for events the public can still book,
+// each on a page of its own, and these are past. Dates and venues stay in the
+// page. There is no datePublished because no file here records when a deck was
+// uploaded; the date of the talk is not that.
+const slideDecks = (talks: Talk[]) => {
+  const decks = new Map<string, Talk>();
+  for (const talk of newestFirst(talks)) {
+    if (talk.speakerdeck && !decks.has(talk.speakerdeck)) decks.set(talk.speakerdeck, talk);
+  }
+  return [...decks].map(([id, talk]) => ({
+    '@type': 'PresentationDigitalDocument',
+    '@id': `${SITE_ORIGIN}/#slides-${id}`,
+    name: talk.title,
+    ...(talk.description ? { abstract: talk.description.join(' ') } : {}),
+    url: `https://speakerdeck.com/player/${id}`,
+    author: { '@id': PERSON_ID },
+  }));
+};
 if (Array.isArray(talksFromJs)) {
-  const events = newestFirst(talksFromJs).map(talkEvent);
-  if (!isDeepStrictEqual(homepageEntities.filter((node) => node?.['@type'] === 'Event'), events)) {
-    const block = JSON.stringify(events, null, 2).split('\n').map((line) => `      ${line}`).join('\n');
-    bad(`index.html: the JSON-LD talks are not what static/js/talks.js renders to — a search engine would be told about different talks from the ones on the page. Replace the contents of the Event <script type="application/ld+json"> with exactly this:\n${block}`);
+  const decks = slideDecks(talksFromJs);
+  if (!isDeepStrictEqual(homepageEntities.filter((node) => node?.['@type'] === 'PresentationDigitalDocument'), decks)) {
+    const block = decks.map((deck) => JSON.stringify(deck, null, 2).split('\n').map((line) => `          ${line}`).join('\n')).join(',\n');
+    bad(`index.html: the slide decks in the JSON-LD @graph are not what static/js/talks.js renders to — a search engine would be told about different talks from the ones on the page. Replace the PresentationDigitalDocument nodes with exactly this:\n${block}`);
   }
 }
 
@@ -2157,4 +2157,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, talk events, markdown twin, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
