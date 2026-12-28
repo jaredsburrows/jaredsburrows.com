@@ -158,6 +158,11 @@ nav .ar {
   color: var(--faint);
 }
 
+/* The heading opens this list, as it does the talks below it. */
+.projects nav {
+  border-top: 0;
+}
+
 /* Repository names are longer than the 150px title column, so these rows stack
    the description under the title at every width, as all rows do on a phone. */
 .projects nav a {
@@ -409,6 +414,7 @@ footer a {
 
   nav a {
     grid-template-columns: 1fr auto;
+    row-gap: 6px;
   }
 
   nav .d {

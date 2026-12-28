@@ -1994,6 +1994,20 @@ for (const [name, text] of [['index.md', originalIndexMd], ['llms.txt', original
     { [name]: text.replace('- [kmp-template]', '- [old-repo](https://github.com/jaredsburrows/old-repo): Retired.\n- [kmp-template]') },
     1, `${name}: the "## Open source" section`);
 }
+// B34: a row this check cannot read is a row nothing compares.
+const PROJECTS_END = '        </nav>\n      </div>\n      <div class="talks">';
+assert.ok(originalIndexHtml.includes(PROJECTS_END), 'fixture assumption broken: the open-source list no longer ends right before the talks');
+for (const description of ['<span class="d">Uses <code>x</code>.</span>', '<span class="d x">Uses x.</span>']) {
+  testFiles(`a project row the check cannot read fails the build: ${description}`,
+    { 'index.html': originalIndexHtml.replace(PROJECTS_END, () => `<a href="https://github.com/jaredsburrows/x"><span class="t">x</span>${description}</a>\n${PROJECTS_END}`) },
+    1, '5 links in <div class="projects">, but only 4 can be read');
+}
+// B35: escaped in HTML, plain in the two text files.
+testFiles('an ampersand in a project line is compared unescaped', {
+  'index.html': originalIndexHtml.replace(PROJECT_LINE, 'Licenses &amp; &lt;reports&gt;.'),
+  'index.md': originalIndexMd.replace(PROJECT_LINE, 'Licenses & <reports>.'),
+  'llms.txt': originalLlmsTxt.replace(PROJECT_LINE, 'Licenses & <reports>.'),
+}, 0);
 testFiles('a homepage without the open-source section fails the build',
   { 'index.html': originalIndexHtml.replace('<div class="projects">', '<div>') },
   1, 'index.html has no <div class="projects"> with rows in it');

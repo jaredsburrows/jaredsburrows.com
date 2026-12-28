@@ -1821,12 +1821,18 @@ if (!fs.existsSync(llmsPath)) {
 // dropped, reordered or reworded in one file alone fails, and the failure
 // prints the lines to paste.
 const projectsStart = indexHtml.indexOf('<div class="projects">');
-const projectRows = projectsStart === -1 ? [] : [...indexHtml
-  .slice(projectsStart, indexHtml.indexOf('</nav>', projectsStart))
+const projectsHtml = projectsStart === -1 ? '' : indexHtml.slice(projectsStart, indexHtml.indexOf('</nav>', projectsStart));
+/** The reverse of escapeAttribute: markdown and plain text carry the characters. */
+const unescapeText = (text: string) => text
+  .replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+const projectRows = [...projectsHtml
   .matchAll(/<a href="([^"]+)"[^>]*>\s*<span class="t">([^<]+)<\/span>\s*<span class="d">([^<]+)<\/span>/g)]
-  .map(([, url, name, line]) => ({ url, name, line }));
+  .map(([, url, name, line]) => ({ url: unescapeText(url), name: unescapeText(name), line: unescapeText(line) }));
+const projectLinks = startTags(projectsHtml).filter((tag) => /^<a\b/i.test(tag)).length;
 if (projectRows.length === 0) {
   bad('index.html has no <div class="projects"> with rows in it — the open-source section is missing, and index.md and llms.txt have nothing to be compared to');
+} else if (projectRows.length !== projectLinks) {
+  bad(`index.html: ${projectLinks} links in <div class="projects">, but only ${projectRows.length} can be read as a project row — each is <a href="…"> holding <span class="t">, then <span class="d">, with plain text in both, or index.md and llms.txt cannot be compared to it`);
 } else {
   for (const [name, separator] of [[MARKDOWN_TWIN, ' — '], [LLMS_TXT, ': ']]) {
     if (!fs.existsSync(path.join(root, name))) continue;

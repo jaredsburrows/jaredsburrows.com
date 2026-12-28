@@ -3,9 +3,10 @@
 > Android and Kotlin engineer with 10+ years building mobile and cloud products
 > for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.
 
-I've shipped award-winning apps used by millions. In open source, I maintain a
-Gradle plugin, an Android app, and a cross-platform template in Kotlin
-Multiplatform. I've spoken at Droidcon and Gradle Summit.
+That work includes cross-platform products. I've shipped award-winning apps used
+by millions. In open source, I maintain a Gradle plugin, an Android app, and a
+cross-platform template in Kotlin Multiplatform. I've spoken at Droidcon and
+Gradle Summit.
 
 A personal site: one page of bio, open-source projects and conference talks,
 plus a machine-readable twin of each. Everything below is an anonymous GET —
