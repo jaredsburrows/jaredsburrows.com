@@ -41,7 +41,8 @@ button:focus-visible {
 }
 
 /* Every inline link on the site. The padding makes the 13px ones at least 16px
-   tall to a pointer; it is inline, so it moves nothing. */
+   tall to a pointer. In running text it moves nothing; where the link is a flex
+   item, as in .meta, it adds 2px to the box, so .meta aligns on the baseline. */
 .meta a,
 .talk-body .talk-meta a,
 .talks-api a,
@@ -109,7 +110,7 @@ h1 {
 .meta {
   display: flex;
   gap: 10px;
-  align-items: center;
+  align-items: baseline;
   font-size: 13px;
   color: var(--text-4);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
@@ -165,6 +166,7 @@ nav .d {
 nav .ar {
   font-size: 13px;
   color: var(--faint);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
 /* The heading opens this list, as it does the talks below it. */
@@ -291,7 +293,8 @@ h2 {
    rows are disabled until home.js runs, so rows still disabled after three
    seconds mean it is not coming: lay every panel open and drop the glyph, as
    the noscript stylesheet does. An animation, because it is the only clock CSS
-   has. Once home.js enables a row the selector stops matching. */
+   has. Once home.js enables a row the selector stops matching; if it was only
+   late, it reads the hidden glyph and keeps the panels open. */
 .talk:has(.talk-row:disabled) .talk-panel {
   animation: lay-open 0s 3s forwards;
 }
@@ -460,11 +463,14 @@ footer {
      centers the slide, so 66px above and below it (the height the buttons take)
      leaves the slide clear. 64px is .wrap's side padding. The player is
      transparent there and its labels are white, hence a dark background in both
-     themes. */
+     themes. color-scheme matches the player, which is light only: in a dark
+     page the browser would otherwise paint its canvas opaque white over that
+     background. */
   .talk-body iframe[src^='https://speakerdeck.com/'] {
     aspect-ratio: auto;
     height: calc((100vw - 64px) * 9 / 16 + 132px);
     background: #1c1c1a;
+    color-scheme: light;
   }
 }
 

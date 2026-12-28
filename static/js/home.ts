@@ -133,6 +133,14 @@
     }
   };
 
+  /** Everything that says whether a talk is open, kept in step. */
+  const setOpen = (item: HTMLElement, open: boolean) => {
+    item.classList.toggle('open', open);
+    (item.querySelector('.talk-row') as HTMLElement).setAttribute('aria-expanded', String(open));
+    (item.querySelector('.talk-panel') as HTMLElement).inert = !open;
+    (item.querySelector('.tg') as HTMLElement).textContent = open ? '−' : '+';
+  };
+
   const list = document.getElementById('talks-list') as HTMLElement;
   for (const [index, item] of list.querySelectorAll<HTMLElement>('.talk').entries()) {
     const row = item.querySelector('.talk-row') as HTMLButtonElement;
@@ -149,27 +157,24 @@
     // out of the tab order and accessibility tree.
     panel.id = `talk-panel-${index + 1}`;
     row.setAttribute('aria-controls', panel.id);
-    row.setAttribute('aria-expanded', 'false');
-    panel.inert = true;
+    // Closed, unless this script is so late that the reader is already in
+    // there: home.css lays the talks open after three seconds without it (the
+    // hidden glyph says so), and focus opens a panel sooner. Closing one then
+    // would move the page under them. Read before the row is enabled, which
+    // ends both. The embeds still wait for a click.
+    setOpen(item, getComputedStyle(toggle).visibility === 'hidden' || panel.contains(document.activeElement));
     // Written disabled in the markup: until this script wires it, the row is a
     // button that does nothing, and that should not be a tab stop.
     row.disabled = false;
 
     let loaded = false;
     row.addEventListener('click', () => {
-      const open = item.classList.toggle('open');
-      row.setAttribute('aria-expanded', String(open));
-      panel.inert = !open;
-      toggle.textContent = open ? '−' : '+';
+      const open = !item.classList.contains('open');
+      setOpen(item, open);
       if (!open) return;
       // accordion: close any other open talk
-      for (const other of list.querySelectorAll('.talk.open')) {
-        if (other === item) continue;
-        other.classList.remove('open');
-        (other.querySelector('.talk-panel') as HTMLElement).inert = true;
-        const otherRow = other.querySelector('.talk-row') as HTMLElement;
-        otherRow.setAttribute('aria-expanded', 'false');
-        (otherRow.querySelector('.tg') as HTMLElement).textContent = '+';
+      for (const other of list.querySelectorAll<HTMLElement>('.talk.open')) {
+        if (other !== item) setOpen(other, false);
       }
       if (!loaded) {
         loaded = true;

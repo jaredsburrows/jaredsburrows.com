@@ -240,7 +240,8 @@ test('the code sample on /api/ can be scrolled from the keyboard and says what i
 // --- Scripting on: index.html parsed at the site origin, its own deferred
 // scripts served from the working tree and run in order, everything
 // third-party answered with an empty 200. Offline and deterministic.
-const mount = async ({ missing = [] }: { missing?: string[] } = {}) => {
+/** @param edit Applied to index.html first, for a state the page can be in when home.js runs. */
+const mount = async ({ missing = [], edit = (html) => html }: { missing?: string[]; edit?: (html: string) => string } = {}) => {
   const served: string[] = [];
   const intercept = requestInterceptor((request) => {
     if (request.url.startsWith(`${SITE_ORIGIN}/`)) {
@@ -266,7 +267,7 @@ const mount = async ({ missing = [] }: { missing?: string[] } = {}) => {
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (error) => failures.push(error.message));
 
-  const dom = new JSDOM(read('index.html'), {
+  const dom = new JSDOM(edit(read('index.html')), {
     url: `${SITE_ORIGIN}/`,
     runScripts: 'dangerously',
     resources: { interceptors: [intercept] },
@@ -345,6 +346,46 @@ test('without home.js the rows stay disabled and the panels stay reachable', asy
     assert.equal(rowOf(item).disabled, true, 'a row nothing wired is an operable button');
     assert.equal(panelOf(item).hasAttribute('inert'), false);
   }
+});
+
+// B33, D21: a slow connection can deliver home.js after home.css has laid the
+// talks open. jsdom runs no animations, so the state the fallback leaves is set
+// with a style here; that it is the state was checked in real browsers.
+const assertOpen = (item: HTMLElement, open: boolean) => {
+  assert.equal(item.classList.contains('open'), open);
+  assert.equal(rowOf(item).getAttribute('aria-expanded'), String(open));
+  assert.equal(panelOf(item).inert, !open);
+  assert.equal(rowOf(item).querySelector('.tg')?.textContent, open ? '−' : '+');
+  assert.equal(rowOf(item).disabled, false);
+};
+
+test('a late home.js leaves the talks it finds laid open, open', async () => {
+  const page = await mount({ edit: (html) => html.replace('</head>', '<style>.talk-row:disabled .tg { visibility: hidden; }</style></head>') });
+  const items = itemsOf(page.document);
+  for (const item of items) assertOpen(item, true);
+  assert.equal(page.document.querySelectorAll('#talks-list iframe').length, 0, 'an embed was built without anyone asking for it');
+
+  // From here on it is the ordinary accordion.
+  const [first, second] = items;
+  rowOf(first).click();
+  assertOpen(first, false);
+  assertOpen(second, true);
+  rowOf(first).click();
+  assertOpen(first, true);
+  assertOpen(second, false);
+  assert.deepEqual(embedTitles(first), expectedEmbeds(newestFirst[0]));
+  assert.deepEqual(embedTitles(second), []);
+});
+
+test('home.js does not close a panel that holds the focus', async () => {
+  const page = await mount({
+    edit: (html) => html.replace('</body>', "<script>document.querySelectorAll('.talk-body a')[1].focus();</script></body>"),
+  });
+  const [first, second] = itemsOf(page.document);
+  assertOpen(first, false);
+  assertOpen(second, true);
+  assert.ok(second.contains(page.document.activeElement), 'the focused link lost the focus');
+  assert.equal(page.document.querySelectorAll('#talks-list iframe').length, 0);
 });
 
 // --- What a screen reader is told about a row.
