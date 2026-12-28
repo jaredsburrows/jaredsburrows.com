@@ -176,6 +176,13 @@ nav .ar {
   border-bottom: 1px solid var(--border);
 }
 
+/* The heading is structure only; the button inside it is the whole row and sets
+   its own type. */
+.talk h3 {
+  margin: 0;
+  font: inherit;
+}
+
 .talk-row {
   display: grid;
   grid-template-columns: 76px 1fr auto auto;

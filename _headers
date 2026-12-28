@@ -60,6 +60,13 @@
 /api/
   Content-Type: text/html; charset=utf-8
 
+# The markdown copy of the homepage names the homepage as the page to index.
+# Markdown has no <link> element, so the header is the only place to say it. The
+# Worker's markdown answer on / carries this rule's headers, where the line is /
+# naming itself; the preload Links above are the HTML page's and stay off it.
+/index.md
+  Link: <https://jaredsburrows.com/>; rel="canonical"
+
 # Talk data and its OpenAPI description change about as often as the talks do,
 # so they get the same one-hour TTL as the other unversioned code assets.
 /api/*

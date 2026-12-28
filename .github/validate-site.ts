@@ -496,6 +496,15 @@ for (const [file, html, pathname] of INDEXABLE_PAGES) {
   } else if (ogUrls[0] !== expected) {
     bad(`${file} og:url is ${JSON.stringify(ogUrls[0])}, but its canonical URL is ${expected} — a shared link would unfurl as a different page`);
   }
+  // X's own copies of the same two facts. /api/ shipped without either.
+  for (const [name, value] of [['twitter:url', expected], ['twitter:domain', new URL(SITE_ORIGIN).host]]) {
+    const values = tags
+      .filter((tag) => /^<meta\b/i.test(tag) && attributeOf(tag, 'name')?.toLowerCase() === name)
+      .map((tag) => attributeOf(tag, 'content'));
+    if (values.length !== 1 || values[0] !== value) {
+      bad(`${file} ${name} is ${JSON.stringify(values)} — it needs exactly one, saying ${value}`);
+    }
+  }
   if (!sitemapLocs.includes(expected)) {
     bad(`sitemap.xml does not list ${expected} — ${file} declares itself canonical there, and the sitemap is how a crawler is asked to fetch it`);
   }
@@ -648,6 +657,8 @@ const namesSchemaOrg = (context: unknown) => [context].flat().some((value) => {
 // Hand-written JSON-LD needs none of them: `<\/script` is the same string
 // after JSON unescaping and no tokenizer can see it.
 const SCRIPT_BREAKOUT = /<\/script[\s/>]|<!--|--!?>/i;
+/** Every top-level JSON-LD node on the homepage, for the entity checks below. */
+const homepageEntities: any[] = [];
 for (const [file, html] of [['index.html', indexHtml], ['404.html', notFoundHtml]]) {
   const blocks = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi)];
   blocks.forEach(([, body], index) => {
@@ -676,6 +687,7 @@ for (const [file, html] of [['index.html', indexHtml], ['404.html', notFoundHtml
         }
       }
       checkSameOriginUrls(name, data);
+      if (file === 'index.html') homepageEntities.push(...[data].flat());
     } catch (error) {
       bad(`${name} could not be validated: ${messageOf(error)}`);
     }
@@ -735,6 +747,10 @@ if (talksFromJs && talksJson && !isDeepStrictEqual(talksJson.talks, talksFromJs)
 // in a screen reader's link list. The venue is part of the name because two
 // talks share a title.
 //
+// Each row is a heading holding its button, the usual accordion pattern: a
+// screen reader can move from talk to talk by heading, and the page's outline
+// lists the talks under "Presentations".
+//
 // The row button is written disabled, because nothing can operate it until
 // home.js runs. home.js enables it.
 //
@@ -762,12 +778,14 @@ const renderTalk = (talk: Talk): string[] => {
   ];
   return [
     `<div class="talk"${embedIds}>`,
-    '  <button class="talk-row" type="button" disabled>',
-    `    <time class="dt" datetime="${escapeAttribute(talk.date)}">${MONTHS[Number(month) - 1]} ${year}</time>`,
-    `    <span class="tt">${escapeText(talk.title)}</span>`,
-    `    <span class="vn">${escapeText(talk.where)}</span>`,
-    '    <span class="tg" aria-hidden="true">+</span>',
-    '  </button>',
+    '  <h3>',
+    '    <button class="talk-row" type="button" disabled>',
+    `      <time class="dt" datetime="${escapeAttribute(talk.date)}">${MONTHS[Number(month) - 1]} ${year}</time>`,
+    `      <span class="tt">${escapeText(talk.title)}</span>`,
+    `      <span class="vn">${escapeText(talk.where)}</span>`,
+    '      <span class="tg" aria-hidden="true">+</span>',
+    '    </button>',
+    '  </h3>',
     '  <div class="talk-panel">',
     '    <div class="talk-inner">',
     '      <div class="talk-body">',
@@ -788,9 +806,10 @@ const renderTalk = (talk: Talk): string[] => {
 // has always listed them: dates are zero-padded (validate-talks.ts), so they
 // sort as strings, and the sort is stable, so same-day talks keep file order.
 const TALKS_LIST_INDENT = ' '.repeat(8);
+const newestFirst = (talks: Talk[]): Talk[] => [...talks].sort((a, b) => b.date.localeCompare(a.date));
 const renderTalksList = (talks: Talk[]): string => [
   '<div id="talks-list">',
-  ...[...talks].sort((a, b) => b.date.localeCompare(a.date)).flatMap(renderTalk).map((line) => `  ${line}`),
+  ...newestFirst(talks).flatMap(renderTalk).map((line) => `  ${line}`),
   '</div>',
 ].map((line) => `${TALKS_LIST_INDENT}${line}`).join('\n');
 
@@ -815,6 +834,54 @@ if (Array.isArray(talksFromJs)) {
   const rows = startTags(liveHtml).filter((tag) => attributeOf(tag, 'class')?.split(/\s+/).includes('talk')).length;
   if (rows !== talksFromJs.length) {
     bad(`index.html has ${rows} elements with class="talk", but static/js/talks.js has ${talksFromJs.length} talks — the page would show a talk the site does not publish, or miss one it does`);
+  }
+}
+
+// --- The homepage's structured data is one graph. Four blocks describe one
+// person, one site, one page and the talks, and what ties them together is an
+// @id written out by hand in each: a typo in one is still valid JSON-LD that
+// quietly describes a second, unrelated person. So each link is compared to the
+// one spelling.
+const PERSON_ID = `${SITE_ORIGIN}/#person`;
+const WEBSITE_ID = `${SITE_ORIGIN}/#website`;
+for (const [type, member, expected] of [
+  ['Person', '@id', PERSON_ID],
+  ['WebSite', '@id', WEBSITE_ID],
+  ['WebSite', 'publisher', { '@id': PERSON_ID }],
+  ['ProfilePage', 'mainEntity', { '@id': PERSON_ID }],
+  ['ProfilePage', 'isPartOf', { '@id': WEBSITE_ID }],
+] as const) {
+  const nodes = homepageEntities.filter((node) => node?.['@type'] === type);
+  if (!nodes.some((node) => isDeepStrictEqual(node[member], expected))) {
+    bad(`index.html JSON-LD has no ${type} whose ${member} is ${JSON.stringify(expected)} — the Person, WebSite, ProfilePage and talks are linked by @id, and a missing or misspelled one leaves them describing unrelated things`);
+  }
+}
+// The talks once more, as schema.org Events. Event is the type whose required
+// fields (name, startDate, location) are all in talks.ts. The recordings are
+// CreativeWork and not VideoObject on purpose: a VideoObject needs an
+// uploadDate, and no file here records one. The name carries the venue for the
+// same reason the link names in the markup do: two talks share a title.
+const talkEvent = (talk: Talk) => ({
+  '@context': 'https://schema.org',
+  '@type': 'Event',
+  name: `${talk.title}, ${talk.where}`,
+  startDate: talk.date,
+  ...(talk.location ? { location: { '@type': 'Place', address: talk.location } } : {}),
+  ...(talk.description ? { description: talk.description.join(' ') } : {}),
+  ...(talk.link ? { url: talk.link } : {}),
+  performer: { '@id': PERSON_ID },
+  ...(talk.speakerdeck
+    ? { workFeatured: { '@type': 'PresentationDigitalDocument', name: talk.title, url: `https://speakerdeck.com/player/${talk.speakerdeck}`, author: { '@id': PERSON_ID } } }
+    : {}),
+  ...(talk.youtube
+    ? { recordedIn: { '@type': 'CreativeWork', name: talk.title, url: `https://www.youtube.com/watch?v=${talk.youtube}` } }
+    : {}),
+});
+if (Array.isArray(talksFromJs)) {
+  const events = newestFirst(talksFromJs).map(talkEvent);
+  if (!isDeepStrictEqual(homepageEntities.filter((node) => node?.['@type'] === 'Event'), events)) {
+    const block = JSON.stringify(events, null, 2).split('\n').map((line) => `      ${line}`).join('\n');
+    bad(`index.html: the JSON-LD talks are not what static/js/talks.js renders to — a search engine would be told about different talks from the ones on the page. Replace the contents of the Event <script type="application/ld+json"> with exactly this:\n${block}`);
   }
 }
 
@@ -1542,6 +1609,19 @@ const summaryBlockquote = (markdown: string): string[] => {
 // added to talks.js and api/talks.json (README tells you to do both) and the
 // twin quietly keeps serving the old list to every agent that prefers markdown.
 const MARKDOWN_TWIN = 'index.md';
+/** One talk as its entry in the twin. Abstracts are one line per paragraph. */
+const renderTwinTalk = (talk: Talk): string => [
+  `### ${talk.title}`,
+  [
+    `${[talk.where, talk.location, talk.date].filter(Boolean).join(' — ')}.`,
+    [
+      ...(talk.link ? [`[Event](${talk.link})`] : []),
+      ...(talk.speakerdeck ? [`[Slides](https://speakerdeck.com/player/${talk.speakerdeck})`] : []),
+      ...(talk.youtube ? [`[Video](https://www.youtube.com/watch?v=${talk.youtube})`] : []),
+    ].join('\n· '),
+  ].filter(Boolean).join('\n'),
+  ...(talk.description ?? []),
+].join('\n\n');
 const twinPath = path.join(root, MARKDOWN_TWIN);
 if (!fs.existsSync(twinPath)) {
   bad(`${MARKDOWN_TWIN} is missing — / would fall back to HTML for every agent that asks for markdown`);
@@ -1612,6 +1692,16 @@ if (!fs.existsSync(twinPath)) {
         bad(`${MARKDOWN_TWIN} lists the talk "${title}" ${inTwin} time(s) but static/js/talks.js publishes it ${inJs} time(s) — the HTML and markdown homepages would disagree about the talks`);
       }
     }
+    // Titles agreeing is not the talks agreeing: the twin listed all three for
+    // months without a word of what they were about. So the entries are held to
+    // talks.js as a block too, rendered the one canonical way like the markup
+    // in index.html, and printed to paste when they differ.
+    if (Array.isArray(talksFromJs)) {
+      const rendered = newestFirst(talksFromJs).map(renderTwinTalk).join('\n\n');
+      if (!twin.includes(`\n${rendered}\n`)) {
+        bad(`${MARKDOWN_TWIN}: the talks are not what static/js/talks.js renders to — an agent reading markdown would be told something else about them than a reader of the page. Replace the ### entries under "## Talks" with exactly this:\n${rendered}`);
+      }
+    }
   }
 }
 
@@ -1630,6 +1720,15 @@ if (!headMatch) {
   } else if (!new RegExp(`\\shref="/${MARKDOWN_TWIN.replace('.', '\\.')}"`).test(alternateLink)) {
     bad(`index.html rel=alternate markdown link does not point at /${MARKDOWN_TWIN}: ${alternateLink}`);
   }
+}
+
+// The twin is a copy of /, so it says so: without a canonical, /index.md is a
+// second page carrying the homepage's text. Markdown has no <link>, which
+// leaves the response header. The Worker's markdown answer on / republishes
+// these headers, where the same line is the page naming itself.
+const TWIN_CANONICAL = `Link: <${SITE_ORIGIN}/>; rel="canonical"`;
+if (!headerRuleValues(`/${MARKDOWN_TWIN}`)?.includes(TWIN_CANONICAL)) {
+  bad(`_headers "/${MARKDOWN_TWIN}" rule does not set "${TWIN_CANONICAL}" — the markdown copy of the homepage would compete with it in search`);
 }
 
 // And the cache half: / has two representations now, so a downstream cache that
@@ -1704,6 +1803,41 @@ if (!fs.existsSync(llmsPath)) {
   for (const [, target] of llms.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
     const reference = sameOriginPath(target) ?? (/^\/(?!\/)/.test(target) ? target : undefined);
     if (reference !== undefined) checkLocal(LLMS_TXT, reference);
+  }
+
+  // What the index is for: the one page here besides the homepage, and how to
+  // reach the person. The address is the one the homepage publishes.
+  const mailto = startTags(indexHtml).map((tag) => attributeOf(tag, 'href')).find((href) => href?.startsWith('mailto:'));
+  for (const target of [`${SITE_ORIGIN}/api/`, mailto, `${SITE_ORIGIN}/.well-known/security.txt`]) {
+    if (target !== undefined && !llms.includes(`](${target})`)) {
+      bad(`${LLMS_TXT} does not link ${target} — an agent that starts from the index would never find it`);
+    }
+  }
+}
+
+// --- One spelling per profile. LinkedIn was linked at linkedin.com on the page
+// and at www.linkedin.com in the JSON-LD, and burrowsapps.com the other way
+// around: to a crawler matching sameAs against the links, two profiles. The
+// page's rel=me links are the reference; a URL elsewhere that differs from one
+// only by `www.` or a trailing slash is the same profile misspelled.
+const profileKey = (url: string) => url.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '');
+const profileUrls = new Map(startTags(indexHtml)
+  .filter((tag) => /^<a\b/i.test(tag) && attributeOf(tag, 'rel')?.split(/\s+/).includes('me'))
+  .map((tag) => attributeOf(tag, 'href') ?? '')
+  .map((url) => [profileKey(url), url]));
+const markdownLinks = (name: string): string[] => (fs.existsSync(path.join(root, name))
+  ? [...read(name).matchAll(/\]\(([^)\s]+)\)/g)].map(([, target]) => target)
+  : []);
+for (const [where, urls] of [
+  ['index.html JSON-LD sameAs', homepageEntities.flatMap((node) => node?.sameAs ?? [])],
+  [MARKDOWN_TWIN, markdownLinks(MARKDOWN_TWIN)],
+  [LLMS_TXT, markdownLinks(LLMS_TXT)],
+] as Array<[string, string[]]>) {
+  for (const url of urls) {
+    const expected = profileUrls.get(profileKey(url));
+    if (expected !== undefined && expected !== url) {
+      bad(`${where} spells a profile ${url}, but index.html links it as ${expected} — one profile, one URL`);
+    }
   }
 }
 
@@ -2023,4 +2157,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, markdown twin, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, talk events, markdown twin, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');

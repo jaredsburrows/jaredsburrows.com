@@ -1828,9 +1828,8 @@ const TALKS_DRIFT = 'index.html: the talks list is not what static/js/talks.js r
 const talkBlocks = originalIndexHtml.match(/\n {10}<div class="talk"[\s\S]*?\n {10}<\/div>/g) ?? [];
 assert.ok(talkBlocks.length >= 2, 'fixture assumption broken: index.html no longer has at least two talk rows, ten spaces deep');
 const [newestTalkBlock, nextTalkBlock] = talkBlocks as [string, string];
-// The same edit to the source and to its published JSON copy, so the only file
-// left stale is the markup. Edits here stay off the titles: index.md lists
-// those, and its own drift guard would fire alongside the one under test.
+// The same edit to the source, its published JSON copy and the markdown twin,
+// so the only file left stale is index.html.
 const withTalkData = (from: string, to: string): Record<string, string> => {
   for (const [name, text] of [['static/js/talks.js', originalTalksJs], ['api/talks.json', originalTalksJson]]) {
     assert.ok(text.includes(from), `fixture assumption broken: ${name} no longer contains ${JSON.stringify(from)}`);
@@ -1838,8 +1837,14 @@ const withTalkData = (from: string, to: string): Record<string, string> => {
   return {
     'static/js/talks.js': originalTalksJs.replaceAll(from, () => to),
     'api/talks.json': originalTalksJson.replaceAll(from, () => to),
+    'index.md': originalIndexMd.replaceAll(from, () => to),
   };
 };
+// index.html writes a talk twice: escaped in the markup, raw in the JSON-LD.
+const indexHtmlWith = (from: string, escaped: string, raw: string): string => originalIndexHtml
+  .split(/(<script type="application\/ld\+json">[\s\S]*?<\/script>)/)
+  .map((part, index) => part.replaceAll(from, () => (index % 2 === 1 ? raw : escaped)))
+  .join('');
 
 testFiles('a talk row edited in index.html alone fails the build',
   { 'index.html': originalIndexHtml.replace('<span class="vn">GDG SF Meetup</span>', '<span class="vn">GDG San Francisco</span>') },
@@ -1898,7 +1903,7 @@ testFiles('the rendered list inside a comment does not vouch for an edited live 
 // Escaping has one spelling. Both halves: the escaped page passes, and the
 // same text written raw — which a browser would parse as a tag — does not.
 testFiles('talk text is compared in its escaped form',
-  { ...withTalkData('Gradle Summit', 'R&D <Summit>'), 'index.html': originalIndexHtml.replaceAll('Gradle Summit', 'R&amp;D &lt;Summit&gt;') },
+  { ...withTalkData('Gradle Summit', 'R&D <Summit>'), 'index.html': indexHtmlWith('Gradle Summit', 'R&amp;D &lt;Summit&gt;', 'R&D <Summit>') },
   0);
 
 testFiles('unescaped talk text in index.html fails the build',
@@ -1908,9 +1913,104 @@ testFiles('unescaped talk text in index.html fails the build',
 testFiles('an ampersand in an event link is escaped in its href',
   {
     ...withTalkData('https://summit.gradle.com/', 'https://summit.gradle.com/?a=1&b=2'),
-    'index.html': originalIndexHtml.replaceAll('https://summit.gradle.com/', 'https://summit.gradle.com/?a=1&amp;b=2'),
+    'index.html': indexHtmlWith('https://summit.gradle.com/', 'https://summit.gradle.com/?a=1&amp;b=2', 'https://summit.gradle.com/?a=1&b=2'),
   },
   0);
+
+testFiles('a talk row without its heading fails the build',
+  { 'index.html': originalIndexHtml.replace('<h3>', '').replace('</h3>', '') },
+  1, TALKS_DRIFT);
+
+// --- The talks in the other two places that restate them whole: the JSON-LD
+// events in the head and the entries in index.md. Each is stale alone here.
+testFiles('a talk edited in the JSON-LD alone fails the build and prints the block to paste',
+  { 'index.html': originalIndexHtml.replace('"startDate": "2017-06-22"', '"startDate": "2017-06-23"') },
+  1, ['the JSON-LD talks are not what static/js/talks.js renders to', '"startDate": "2017-06-22"'], TALKS_DRIFT);
+
+testFiles('an abstract edited in index.md alone fails the build and prints the entries to paste',
+  { 'index.md': originalIndexMd.replace('Slow builds have been plaguing', 'Fast builds have been plaguing') },
+  1, ['index.md: the talks are not what static/js/talks.js renders to', 'Slow builds have been plaguing']);
+
+testFiles('an abstract missing from index.md fails the build',
+  { 'index.md': originalIndexMd.split('\n').filter((line) => !line.startsWith('Slow builds')).join('\n') },
+  1, 'index.md: the talks are not what static/js/talks.js renders to');
+
+// Every optional field left off at once: the three renderers must agree on
+// what to omit, with no "undefined" anywhere.
+testFiles('a talk with only its required fields renders in all three copies', (() => {
+  const talk = { date: '2018-01-01', title: 'Bare Talk', where: 'Nowhere' };
+  const talks = [talk, ...JSON.parse(originalTalksJson).talks];
+  const row = ['<div class="talk">', '  <h3>', '    <button class="talk-row" type="button" disabled>',
+    '      <time class="dt" datetime="2018-01-01">Jan 2018</time>', '      <span class="tt">Bare Talk</span>',
+    '      <span class="vn">Nowhere</span>', '      <span class="tg" aria-hidden="true">+</span>', '    </button>', '  </h3>',
+    '  <div class="talk-panel">', '    <div class="talk-inner">', '      <div class="talk-body">', '      </div>', '    </div>', '  </div>', '</div>',
+  ].map((line) => `          ${line}\n`).join('');
+  const event = { '@context': 'https://schema.org', '@type': 'Event', name: 'Bare Talk, Nowhere', startDate: '2018-01-01', performer: { '@id': 'https://jaredsburrows.com/#person' } };
+  return {
+    'static/js/talks.js': `window.TALKS = ${JSON.stringify(talks)};\n`,
+    'api/talks.json': JSON.stringify({ talks }),
+    'index.html': originalIndexHtml
+      .replace('<div id="talks-list">\n', (open) => `${open}${row}`)
+      .replace('<script type="application/ld+json">\n      [\n', (open) => `${open}${JSON.stringify(event)},\n`),
+    'index.md': originalIndexMd.replace('### The Road to Single Dex', (heading) => `### Bare Talk\n\nNowhere — 2018-01-01.\n\n${heading}`),
+  };
+})(), 0);
+
+// --- The entities are one graph, held together by @id.
+for (const [what, from, to, message] of [
+  ['the Person @id', '"@id": "https://jaredsburrows.com/#person",\n        "name"', '"name"', 'no Person whose @id is'],
+  ['the WebSite @id', '"@id": "https://jaredsburrows.com/#website",\n        "name"', '"name"', 'no WebSite whose @id is'],
+  ['the WebSite publisher', '"publisher": { "@id": "https://jaredsburrows.com/#person" }', '"publisher": { "@id": "https://jaredsburrows.com/#me" }', 'no WebSite whose publisher is'],
+  ['the ProfilePage mainEntity', '"mainEntity": { "@id": "https://jaredsburrows.com/#person" }', '"mainEntity": { "@id": "https://jaredsburrows.com/#Person" }', 'no ProfilePage whose mainEntity is'],
+  ['the ProfilePage isPartOf', '"isPartOf": { "@id": "https://jaredsburrows.com/#website" }', '"isPartOf": "https://jaredsburrows.com/"', 'no ProfilePage whose isPartOf is'],
+] as const) {
+  assert.ok(originalIndexHtml.includes(from), `fixture assumption broken: index.html JSON-LD no longer contains ${from}`);
+  testFiles(`a broken link between entities fails the build: ${what}`,
+    { 'index.html': originalIndexHtml.replace(from, () => to) },
+    1, message);
+}
+
+// --- One spelling per profile, and what the llms.txt index has to reach.
+const LINKEDIN = 'https://www.linkedin.com/in/jaredsburrows';
+for (const [name, text] of [['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
+  assert.ok(text.includes(LINKEDIN), `fixture assumption broken: ${name} no longer links ${LINKEDIN}`);
+  testFiles(`a second spelling of a profile URL in ${name} fails the build`,
+    { [name]: text.replace(LINKEDIN, LINKEDIN.replace('www.', '')) },
+    1, 'one profile, one URL');
+}
+testFiles('a trailing slash is a second spelling too',
+  { 'index.md': originalIndexMd.replace('https://burrowsapps.com)', 'https://burrowsapps.com/)') },
+  1, 'index.md spells a profile https://burrowsapps.com/, but index.html links it as https://burrowsapps.com');
+
+for (const target of ['https://jaredsburrows.com/api/', 'mailto:jaredsburrows@gmail.com', 'https://jaredsburrows.com/.well-known/security.txt']) {
+  assert.ok(originalLlmsTxt.includes(`](${target})`), `fixture assumption broken: llms.txt no longer links ${target}`);
+  testFiles(`llms.txt without a link to ${target} fails the build`,
+    { 'llms.txt': originalLlmsTxt.replaceAll(`](${target})`, '](https://example.com/)') },
+    1, `llms.txt does not link ${target}`);
+}
+
+// --- twitter:url and twitter:domain say what the canonical says, on both pages.
+for (const [page, html, url] of [['index.html', originalIndexHtml, 'https://jaredsburrows.com/'], ['api/index.html', originalApiHtml, 'https://jaredsburrows.com/api/']] as const) {
+  for (const [name, value] of [['twitter:url', url], ['twitter:domain', 'jaredsburrows.com']]) {
+    const tag = `<meta name="${name}" content="${value}">`;
+    assert.ok(html.includes(tag), `fixture assumption broken: ${page} has no ${tag}`);
+    testFiles(`${page} without ${name} fails the build`, { [page]: html.replace(tag, '') }, 1, `${page} ${name} is []`);
+    testFiles(`${page} with a wrong ${name} fails the build`,
+      { [page]: html.replace(tag, `<meta name="${name}" content="https://example.com/">`) },
+      1, `${page} ${name} is ["https://example.com/"]`);
+  }
+}
+
+// --- The markdown twin names the homepage as canonical, in the only place
+// markdown can: the response header.
+const TWIN_RULE = '/index.md\n  Link: <https://jaredsburrows.com/>; rel="canonical"\n';
+assert.ok(originalHeaders.includes(`\n${TWIN_RULE}`), 'fixture assumption broken: _headers has no canonical rule for /index.md');
+testFiles('dropping the canonical from /index.md fails the build',
+  { '_headers': originalHeaders.replace(TWIN_RULE, '') },
+  1, '_headers "/index.md" rule does not set');
+testFiles('a canonical on /index.md that names itself fails the build',
+  { '_headers': originalHeaders.replace(TWIN_RULE, TWIN_RULE.replace('.com/>', '.com/index.md>')) },
+  1, '_headers "/index.md" rule does not set');
 
 // --- The file behind each canonical URL redirects to it for good. Left to
 // itself the asset router sends /index.html to / with a 307, which tells a

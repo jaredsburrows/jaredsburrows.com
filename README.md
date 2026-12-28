@@ -51,13 +51,15 @@ minified. Stripping them saves about 1.4 KB gzipped on `home.js`.
 ### Add a talk
 
 Add one entry to `static/js/talks.ts`, run `npm run build`, then mirror it into
-the three hand-written copies: the row in `index.html`, `api/talks.json` (see
-below) and `index.md`. CI fails if any of them disagrees with `talks.ts`.
+the three hand-written copies: `index.html`, `api/talks.json` (see below) and
+`index.md`. CI fails if any of them disagrees with `talks.ts`.
 
 The talks are markup in `index.html`, not something `home.js` builds, so the
 list is there for a reader without JavaScript and for a crawler that runs none.
-That markup has one canonical form, and the check prints it — run this and
-paste the block it gives you over the `<div id="talks-list">` element:
+The same talks are in the head as JSON-LD events, and in `index.md` with their
+abstracts. Each copy has one canonical form, and the check prints it — run this
+and paste each block it gives you where it says: over the `<div
+id="talks-list">` element, into the Event `<script>`, and under `## Talks`.
 
 ```
 node .github/validate-site.ts
@@ -96,9 +98,20 @@ of itself, not a second one. Prose may follow that blockquote, but only carrying
 what the summary does not already say: the description is cut to fit a search
 result (CI holds it to 160 characters), so the bio's other two sentences are the
 paragraph under it. Edit the file whenever you edit the homepage: CI fails if the
-blockquote stops matching the meta description, or if the talks stop matching
-`static/js/talks.js` in either direction. `<link rel="alternate"
-type="text/markdown">` in the head points at it.
+blockquote stops matching the meta description, or if the talks, abstracts
+included, stop matching `static/js/talks.js`. `<link rel="alternate"
+type="text/markdown">` in the head points at it, and `_headers` sends
+`Link: <https://jaredsburrows.com/>; rel="canonical"` with it, so a search
+engine files the copy under the page.
+
+### Structured data
+
+The homepage carries four JSON-LD blocks: the `Person`, the `WebSite`, a
+`ProfilePage` about the person, and the talks as `Event`s. They refer to each
+other by `@id` (`https://jaredsburrows.com/#person` and `/#website`), and CI
+fails if a reference is misspelled or a talk differs from `talks.ts`. Put only
+facts the site itself states in there. The recordings are `CreativeWork`, not
+`VideoObject`, because that type needs an upload date and none is recorded here.
 
 ### MCP server
 

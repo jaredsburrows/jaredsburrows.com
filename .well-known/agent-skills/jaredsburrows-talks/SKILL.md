@@ -68,7 +68,7 @@ GET https://jaredsburrows.com/index.md
 ```
 
 This is the whole homepage as Markdown: the bio, where else he publishes, and
-the talks with their links. It leaves out the abstracts.
+the talks with their links and abstracts.
 
 ## Things to get right
 

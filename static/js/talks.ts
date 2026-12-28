@@ -1,9 +1,9 @@
 // Talks data — the copy a human edits. Add a talk by adding one entry, in any
 // order: the page lists them newest first. Then run `npm run build` and mirror
-// the entry into the three hand-written copies — the row in index.html,
-// api/talks.json and index.md. `node .github/validate-site.ts` fails until all
-// of them agree, and prints the index.html markup to paste (README, "Add a
-// talk"). Each talk expands in place on the homepage: description paragraphs,
+// the entry into the three hand-written copies — index.html (the row, and the
+// talk's JSON-LD in the head), api/talks.json and index.md. `node
+// .github/validate-site.ts` fails until all of them agree, and prints what to
+// paste into index.html and index.md (README, "Add a talk"). Each talk expands in place on the homepage: description paragraphs,
 // event link, then slides (speakerdeck id) and video (youtube id) on first
 // expand.
 window.TALKS = [

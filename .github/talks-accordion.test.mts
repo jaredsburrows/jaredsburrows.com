@@ -118,6 +118,11 @@ test('with scripting off, every talk is in the markup, newest first, and readabl
     assert.equal(item.querySelector('.vn')?.textContent, talk.where, `${name}: venue`);
     assert.equal(item.querySelector('time')?.getAttribute('datetime'), talk.date, `${name}: machine-readable date`);
 
+    // The accordion pattern: the row is a heading whose only content is the button.
+    const heading = item.querySelector('h3');
+    assert.ok(heading, `${name}: no h3, so the talk is missing from the page's outline`);
+    assert.deepEqual([...heading.children], [rowOf(item)], `${name}: the heading holds something besides the row button`);
+
     const abstract = [...item.querySelectorAll('.talk-body > p:not(.talk-meta)')].map((p) => p.textContent);
     assert.deepEqual(abstract, talk.description ?? [], `${name}: abstract`);
 
