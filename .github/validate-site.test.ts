@@ -1977,6 +1977,27 @@ for (const [what, from, to, message] of [
     1, message);
 }
 
+// --- The open-source list is written three times: rows on the page, lines in
+// index.md and llms.txt.
+const PROJECT_LINE = 'Gradle plugin that generates an HTML license report for your project.';
+for (const [name, text] of [['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
+  assert.ok(text.includes(PROJECT_LINE), `fixture assumption broken: ${name} no longer describes gradle-license-plugin as ${JSON.stringify(PROJECT_LINE)}`);
+  testFiles(`a project reworded in ${name} alone fails the build`,
+    { [name]: text.replace(PROJECT_LINE, 'A Gradle plugin.') },
+    1, 'the "## Open source" section is not what index.html lists');
+}
+for (const [name, text] of [['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
+  testFiles(`a project missing from ${name} fails the build and prints the lines to paste`,
+    { [name]: text.split('\n').filter((line) => !line.startsWith('- [kmp-template]')).join('\n') },
+    1, [`${name}: the "## Open source" section`, '- [kmp-template](https://github.com/jaredsburrows/kmp-template)']);
+  testFiles(`a project only ${name} lists fails the build`,
+    { [name]: text.replace('- [kmp-template]', '- [old-repo](https://github.com/jaredsburrows/old-repo): Retired.\n- [kmp-template]') },
+    1, `${name}: the "## Open source" section`);
+}
+testFiles('a homepage without the open-source section fails the build',
+  { 'index.html': originalIndexHtml.replace('<div class="projects">', '<div>') },
+  1, 'index.html has no <div class="projects"> with rows in it');
+
 // --- One spelling per profile, and what the llms.txt index has to reach.
 const LINKEDIN = 'https://www.linkedin.com/in/jaredsburrows';
 for (const [name, text] of [['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
