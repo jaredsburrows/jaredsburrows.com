@@ -25,6 +25,16 @@
         "digest"
       ],
       "automerge": true
+    },
+    {
+      "description": "Major devDependency updates wait for a human. Must stay after the rule above: later rules win.",
+      "matchDepTypes": [
+        "devDependencies"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
     }
   ]
 }
