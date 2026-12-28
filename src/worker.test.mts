@@ -15,7 +15,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import worker, { wantsMarkdown, varyWithAccept } from './worker.mts';
+import worker, { addScriptNonce, wantsMarkdown, varyWithAccept } from './worker.mts';
 
 // Each row is [Accept header, expected answer, why this row exists].
 const TRUTH_TABLE: ReadonlyArray<readonly [string | null | undefined, boolean, string]> = [
@@ -280,13 +280,13 @@ test('a missing twin falls through to HTML rather than failing the homepage', as
     'the twin is tried first, and the HTML is the fallback');
 });
 
-test('a null-body status is handed back untouched instead of re-wrapped', async () => {
+test('a 304 is handed back with no body', async () => {
   const env = stubAssets({
     '/': new Response(null, { status: 304, headers: { etag: '"abc"', vary: 'Accept' } }),
   });
   const response = await worker.fetch(new Request('https://jaredsburrows.com/'), env);
 
-  // Re-wrapping a 304 throws, which would turn every revalidation into a 500.
+  // Re-wrapping a 304 with a body throws, which would turn every revalidation into a 500.
   assert.equal(response.status, 304);
   assert.equal(response.headers.get('etag'), '"abc"');
   assert.equal(response.headers.get('vary'), 'Accept', '_headers is what puts Vary on this one');
@@ -435,6 +435,69 @@ test('a /404 the asset router does not answer 200 is passed through unchanged', 
 
   assert.equal(response.status, 307);
   assert.equal(response.headers.get('location'), '/somewhere');
+});
+
+// --- The CSP nonce. Cloudflare injects an inline script into HTML and copies
+// a nonce onto it from the CSP response header, if there is one.
+const POLICY = "default-src 'self'; script-src 'self' 'sha256-abc='; style-src 'self'";
+const NONCED = /^default-src 'self'; script-src 'self' 'sha256-abc=' 'nonce-([A-Za-z0-9+/]{22}==)'; style-src 'self'$/;
+const page = (extra: Record<string, string> = {}) => new Response('<!DOCTYPE html>', {
+  headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': POLICY, ...extra },
+});
+
+test('every HTML page the Worker serves gets a new nonce in script-src', async () => {
+  const env = stubAssets({ '/': page(), '/api/': page(), '/404': page() });
+  const nonces: string[] = [];
+  for (const path of ['/', '/', '/api/', '/404']) {
+    const response = await worker.fetch(new Request(`https://jaredsburrows.com${path}`), env);
+    const policy = response.headers.get('content-security-policy') ?? '';
+    assert.match(policy, NONCED, path);
+    nonces.push(NONCED.exec(policy)?.[1] ?? '');
+  }
+  assert.equal(new Set(nonces).size, nonces.length, 'a nonce was used twice, so a script could be written to carry it');
+});
+
+test('addScriptNonce leaves alone what it has nothing to add to', () => {
+  for (const [why, init] of [
+    ['no policy', { 'content-type': 'text/html' }],
+    ['not HTML', { 'content-type': 'text/markdown', 'content-security-policy': POLICY }],
+    ['no type', { 'content-security-policy': POLICY }],
+    ['no script-src', { 'content-type': 'text/html', 'content-security-policy': "default-src 'self'; script-src-elem 'self'" }],
+  ] as Array<[string, Record<string, string>]>) {
+    const headers = new Headers(init);
+    addScriptNonce(headers);
+    assert.deepEqual([...headers], [...new Headers(init)], why);
+  }
+});
+
+test('the markdown homepage gets no nonce', async () => {
+  const env = stubAssets({ '/': page(), '/index.md': new Response('# Jared Burrows\n', {
+    headers: { 'content-type': 'text/markdown; charset=utf-8', 'content-security-policy': POLICY },
+  }) });
+  const response = await worker.fetch(new Request('https://jaredsburrows.com/', { headers: { accept: 'text/markdown' } }), env);
+  assert.equal(response.headers.get('content-security-policy'), POLICY);
+});
+
+// The stored page keeps the nonce it arrived with; a policy on the 304, with
+// another nonce or none, would replace the header and leave the body behind.
+test('a 304 for an HTML page carries no CSP, and keeps the rest', async () => {
+  const env = stubAssets({ '/': page({ etag: HTML_ETAG, vary: 'Accept' }), '/api/': page({ etag: HTML_ETAG }) });
+  for (const path of ['/', '/api/']) {
+    const response = await worker.fetch(new Request(`https://jaredsburrows.com${path}`, { headers: { 'if-none-match': HTML_ETAG } }), env);
+    assert.equal(response.status, 304);
+    assert.equal(response.headers.get('content-security-policy'), null);
+    assert.equal(response.headers.get('etag'), HTML_ETAG);
+  }
+});
+
+test('/api/ keeps its own headers and does not vary on Accept', async () => {
+  const env = stubAssets({ '/api/': page({ 'cache-control': 'public, max-age=3600', allow: 'GET, HEAD' }) });
+  const response = await worker.fetch(new Request('https://jaredsburrows.com/api/', { headers: { accept: 'text/markdown' } }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'public, max-age=3600');
+  assert.equal(response.headers.get('allow'), 'GET, HEAD');
+  assert.equal(response.headers.get('vary'), null, 'only / has two representations');
+  assert.equal(await response.text(), '<!DOCTYPE html>');
 });
 
 test('/mcp is handed to the MCP server, not the asset router', async () => {

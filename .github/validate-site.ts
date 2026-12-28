@@ -97,14 +97,23 @@ if (!headerMatch) bad('_headers: Content-Security-Policy line not found');
 const headerCsp: Map<string, string[]> = headerMatch ? parseCsp(headerMatch[1]) : new Map();
 if (metaMatch && headerMatch) {
   const metaCsp = parseCsp(metaMatch[1]);
+  // The one difference allowed, and required: the meta tag's script-src is the
+  // header's with 'unsafe-inline' where the hashes are. Both policies apply to
+  // the page, and the script Cloudflare injects can satisfy a hash or a nonce
+  // only through the header.
+  const expectedMeta = new Map(headerCsp);
+  const headerScripts = headerCsp.get('script-src');
+  if (headerScripts) {
+    expectedMeta.set('script-src', [...headerScripts.filter((source) => !source.startsWith("'sha256-")), "'unsafe-inline'"].sort());
+  }
   for (const name of new Set([...metaCsp.keys(), ...headerCsp.keys()])) {
     const meta = metaCsp.get(name);
-    const header = headerCsp.get(name);
+    const header = expectedMeta.get(name);
     if (!meta && name === 'frame-ancestors') continue;
     if (!meta) bad(`CSP drift: ${name} is in _headers but not the index.html meta mirror`);
     else if (!header) bad(`CSP drift: ${name} is in the index.html meta mirror but not _headers`);
     else if (meta.join(' ') !== header.join(' ')) {
-      bad(`CSP drift: ${name} differs — _headers [${header.join(' ')}] vs meta [${meta.join(' ')}]`);
+      bad(`CSP drift: ${name} differs — the meta tag should say [${header.join(' ')}], from _headers, and says [${meta.join(' ')}]`);
     }
   }
 }
@@ -423,13 +432,70 @@ const startTags = (html: string): string[] =>
  * spellings HTML allows — "double", 'single' and bare — and walks the tag one
  * attribute at a time, so text inside a quoted value is never taken for one.
  */
-const attributeOf = (tag: string, name: string): string | undefined => {
+const attributeOf = (tag: string, name: string): string | undefined =>
+  attributesOf(tag).find(([key]) => key === name)?.[1];
+/** Every attribute in a start tag, name lower-cased, in order. */
+const attributesOf = (tag: string): Array<[name: string, value: string | undefined]> => {
   const attributes = tag.replace(/^<[^\s/>]+/, '').matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g);
-  for (const [, key, double, single, bare] of attributes) {
-    if (key.toLowerCase() === name) return double ?? single ?? bare;
-  }
-  return undefined;
+  return [...attributes].map(([, key, double, single, bare]) => [key.toLowerCase(), double ?? single ?? bare]);
 };
+
+// --- Inline scripts and styles run because the CSP carries their SHA-256, and
+// for no other reason. An edit to one, down to a space, needs a new hash; a
+// hash left behind keeps trusting code that is gone. So the hashes in _headers
+// are compared to the pages in both directions, and the missing ones printed.
+// No browser test would notice a stale one, and a missing one stops analytics
+// or lays out a page wrong with nothing red.
+/** The text of every inline `<name>` element outside a comment. */
+const inlineBodies = (html: string, name: 'script' | 'style'): string[] => {
+  const markup = withoutComments(html);
+  const lower = markup.toLowerCase();
+  const bodies: string[] = [];
+  for (let at = lower.indexOf(`<${name}`); at !== -1; at = lower.indexOf(`<${name}`, at + 1)) {
+    const open = markup.indexOf('>', at) + 1;
+    const close = lower.indexOf(`</${name}`, open);
+    if (open === 0 || close === -1) break;
+    const tag = markup.slice(at, open);
+    // CSP does not govern JSON-LD: it is data, and never runs.
+    const isInlineCode = attributeOf(tag, 'src') === undefined && attributeOf(tag, 'type') !== 'application/ld+json';
+    if (isInlineCode) bodies.push(markup.slice(open, close));
+    at = close;
+  }
+  return bodies;
+};
+const HTML_PAGES = [['index.html', indexHtml], ['404.html', notFoundHtml], ['api/index.html', apiHtml]];
+for (const name of ['script', 'style'] as const) {
+  const directive = `${name}-src`;
+  const sources = headerCsp.get(directive) ?? [];
+  const needed = new Set<string>();
+  for (const [file, html] of HTML_PAGES) {
+    for (const body of inlineBodies(html, name)) {
+      const hash = `'sha256-${crypto.createHash('sha256').update(body).digest('base64')}'`;
+      needed.add(hash);
+      if (!sources.includes(hash)) {
+        bad(`_headers CSP ${directive} is missing ${hash} — an inline <${name}> in ${file} is blocked in production without it. It starts: ${JSON.stringify(body.trim().slice(0, 60))}`);
+      }
+    }
+  }
+  for (const source of sources) {
+    if (source.startsWith("'sha256-") && !needed.has(source)) {
+      bad(`_headers CSP ${directive} lists ${source}, which matches no inline <${name}> on any page — remove it`);
+    }
+    if (source === "'unsafe-inline'" || source.startsWith("'nonce-")) {
+      bad(`_headers CSP ${directive} lists ${source} — inline code is allowed by hash here, and a nonce is only worth something when src/worker.mts makes a new one per response`);
+    }
+  }
+}
+// A hash covers an element, never an attribute, so these are dead in production.
+for (const [file, html] of HTML_PAGES) {
+  for (const tag of startTags(html)) {
+    for (const [name] of attributesOf(tag)) {
+      if (name === 'style' || name.startsWith('on')) {
+        bad(`${file} has a ${name} attribute, which the CSP blocks: ${tag}`);
+      }
+    }
+  }
+}
 // Each page with the path it is served at, which is what its relative
 // references resolve against. 404.html is served for any missing path, at any
 // depth, so it has no base of its own; the check after this loop holds it to
@@ -632,7 +698,7 @@ const namesSchemaOrg = (context: unknown) => [context].flat().some((value) => {
 // — so a JSON string containing `</script  >` closes the element in every
 // browser and scraper while this file reads straight past it, parses the whole
 // body as valid JSON and reports nothing (S19). What follows the breakout
-// lands where `script-src 'self' 'unsafe-inline'` lets inline script run.
+// lands in the page as markup, where only the CSP's hashes stand in its way.
 // Rejecting the sequence is also what makes the simpler match EXACT rather
 // than merely tolerable: a body containing no `</script` + terminator ends
 // where the browser ends it, so the bytes validated here are the bytes
@@ -2217,9 +2283,19 @@ if (notFoundRoute === undefined) {
   bad(`wrangler.jsonc run_worker_first does not route ${notFoundRoute} to the Worker — the asset router would serve the not-found page there with a 200`);
 }
 
+// --- The pages that get a nonce. Cloudflare adds a bot-detection script to
+// every HTML page, with a ray id in it, so no hash can match; it copies a nonce
+// from the CSP header when it finds one, and the Worker is what puts one there.
+// That happens only on the paths run_worker_first sends it.
+for (const [file, , pathname] of INDEXABLE_PAGES) {
+  if (!workerRoutes.includes(pathname)) {
+    bad(`wrangler.jsonc run_worker_first does not route ${pathname} to the Worker — ${file} would be served without a CSP nonce, and the script Cloudflare injects into it blocked`);
+  }
+}
+
 if (errors.length > 0) {
   console.error(`✗ ${root}:`);
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /api/ methods + CORS, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing)');

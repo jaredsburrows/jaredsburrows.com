@@ -8,8 +8,12 @@
          (the stylesheet re-declares color-scheme on :root). -->
     <meta name="color-scheme" content="light dark">
     <!-- Mirrors the _headers CSP (applied by Cloudflare only) so local previews
-         get it too; frame-ancestors is header-only and omitted here. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://*.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://*.googletagmanager.com https://*.google-analytics.com https://img.youtube.com https://speakerd.s3.amazonaws.com; connect-src 'self' https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://stats.g.doubleclick.net https://www.google.com https://cloudflareinsights.com https://api.github.com https://api.stackexchange.com; frame-src https://*.googletagmanager.com https://www.youtube-nocookie.com https://speakerdeck.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+         get it too; frame-ancestors is header-only and omitted here. script-src
+         is looser than the header's on purpose: a page has to satisfy every
+         policy it carries, and the script Cloudflare injects matches no hash
+         and cannot be given a nonce from a meta tag, so hashes here would block
+         it. The header is the policy that restricts inline scripts. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://*.googletagmanager.com; style-src 'self' 'sha256-BOdApj1rLJ35etdWkVeqb73T5scRBMFzC5n/meeVRSc=' 'sha256-xrQoiFKbHaVHeyg6V5ZmEx2WzANiL6K2qm/dmvpfpbE='; img-src 'self' https://*.googletagmanager.com https://*.google-analytics.com https://img.youtube.com https://speakerd.s3.amazonaws.com; connect-src 'self' https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://stats.g.doubleclick.net https://www.google.com https://cloudflareinsights.com https://api.github.com https://api.stackexchange.com; frame-src https://*.googletagmanager.com https://www.youtube-nocookie.com https://speakerdeck.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 
     <title>Jared Burrows — Software Engineer</title>
     <!-- The search snippet, so it is cut to fit one: a result page shows about
@@ -210,7 +214,7 @@
 
     <!-- Google Tag Manager (noscript) -->
     <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-5DMBGS2"
-                      height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+                      height="0" width="0" hidden></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
 
     <main class="wrap">
