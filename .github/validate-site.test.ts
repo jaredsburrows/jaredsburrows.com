@@ -1996,6 +1996,10 @@ testFiles('an ampersand in an event link is escaped in its href',
   },
   0);
 
+testFiles('a talk row written as a button fails the build',
+  { 'index.html': originalIndexHtml.replace('<span class="talk-row">', '<button class="talk-row" type="button" disabled>') },
+  1, TALKS_DRIFT);
+
 testFiles('a talk row without its heading fails the build',
   { 'index.html': originalIndexHtml.replace('<h3>', '').replace('</h3>', '') },
   1, TALKS_DRIFT);
@@ -2024,9 +2028,9 @@ testFiles('an abstract missing from index.md fails the build',
 testFiles('a talk with only its required fields renders in every copy', (() => {
   const talk = { date: '2018-01-01', title: 'Bare Talk', where: 'Nowhere' };
   const talks = [talk, ...JSON.parse(originalTalksJson).talks];
-  const row = ['<div class="talk">', '  <h3>', '    <button class="talk-row" type="button" disabled>',
+  const row = ['<div class="talk">', '  <h3>', '    <span class="talk-row">',
     '      <time class="dt" datetime="2018-01-01">Jan 2018</time>', '      <span class="tt">Bare Talk</span>',
-    '      <span class="vn">Nowhere</span>', '      <span class="tg" aria-hidden="true">+</span>', '    </button>', '  </h3>',
+    '      <span class="vn">Nowhere</span>', '      <span class="tg" aria-hidden="true">+</span>', '    </span>', '  </h3>',
     '  <div class="talk-panel">', '    <div class="talk-inner">', '      <div class="talk-body">', '      </div>', '    </div>', '  </div>', '</div>',
   ].map((line) => `          ${line}\n`).join('');
   return {

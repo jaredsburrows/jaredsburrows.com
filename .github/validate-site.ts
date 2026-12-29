@@ -836,12 +836,10 @@ if (talksFromJs && talksJson && !isDeepStrictEqual(talksJson.talks, talksFromJs)
 // in a screen reader's link list. The venue is part of the name because two
 // talks share a title.
 //
-// Each row is a heading holding its button, the usual accordion pattern: a
-// screen reader can move from talk to talk by heading, and the page's outline
-// lists the talks under "Presentations".
-//
-// The row button is written disabled, because nothing can operate it until
-// home.js runs. home.js enables it.
+// Each row is a heading: a screen reader can move from talk to talk by heading,
+// and the page's outline lists the talks under "Presentations". What it holds
+// here is a span, because nothing can operate a button until home.js runs.
+// home.js replaces the span with one, which is the usual accordion pattern.
 //
 // A row is named by its content — date, title, venue — and the whitespace
 // between those elements is what keeps a screen reader from running them
@@ -868,12 +866,12 @@ const renderTalk = (talk: Talk): string[] => {
   return [
     `<div class="talk"${embedIds}>`,
     '  <h3>',
-    '    <button class="talk-row" type="button" disabled>',
+    '    <span class="talk-row">',
     `      <time class="dt" datetime="${escapeAttribute(talk.date)}">${MONTHS[Number(month) - 1]} ${year}</time>`,
     `      <span class="tt">${escapeText(talk.title)}</span>`,
     `      <span class="vn">${escapeText(talk.where)}</span>`,
     '      <span class="tg" aria-hidden="true">+</span>',
-    '    </button>',
+    '    </span>',
     '  </h3>',
     '  <div class="talk-panel">',
     '    <div class="talk-inner">',

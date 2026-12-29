@@ -143,10 +143,25 @@
 
   const list = document.getElementById('talks-list') as HTMLElement;
   for (const [index, item] of list.querySelectorAll<HTMLElement>('.talk').entries()) {
-    const row = item.querySelector('.talk-row') as HTMLButtonElement;
+    const plain = item.querySelector('.talk-row') as HTMLElement;
     const panel = item.querySelector('.talk-panel') as HTMLElement;
     const body = item.querySelector('.talk-body') as HTMLElement;
-    const toggle = row.querySelector('.tg') as HTMLElement;
+    const toggle = plain.querySelector('.tg') as HTMLElement;
+
+    // Closed, unless this script is so late that the reader is already in
+    // there: home.css lays the talks open after three seconds without it (the
+    // hidden glyph says so), and focus opens a panel sooner. Closing one then
+    // would move the page under them. Read before the button goes in, which
+    // ends both. The embeds still wait for a click.
+    const startsOpen = getComputedStyle(toggle).visibility === 'hidden' || panel.contains(document.activeElement);
+
+    // The row is a span in the markup: until this script wires it nothing can
+    // open it, and a button that does nothing should not be announced or be a
+    // tab stop. The children move over as they are, so the row looks the same.
+    const row = el('button', 'talk-row');
+    row.type = 'button';
+    row.append(...plain.childNodes);
+    plain.replaceWith(row);
 
     // All of this is set here rather than written in the markup, because it
     // is only true once this script is running: without it nothing can expand
@@ -157,15 +172,7 @@
     // out of the tab order and accessibility tree.
     panel.id = `talk-panel-${index + 1}`;
     row.setAttribute('aria-controls', panel.id);
-    // Closed, unless this script is so late that the reader is already in
-    // there: home.css lays the talks open after three seconds without it (the
-    // hidden glyph says so), and focus opens a panel sooner. Closing one then
-    // would move the page under them. Read before the row is enabled, which
-    // ends both. The embeds still wait for a click.
-    setOpen(item, getComputedStyle(toggle).visibility === 'hidden' || panel.contains(document.activeElement));
-    // Written disabled in the markup: until this script wires it, the row is a
-    // button that does nothing, and that should not be a tab stop.
-    row.disabled = false;
+    setOpen(item, startsOpen);
 
     let loaded = false;
     row.addEventListener('click', () => {
