@@ -14,12 +14,14 @@ authentication, no user data and no write surface.
 
 - [Homepage in Markdown](https://jaredsburrows.com/index.md): the whole page as
   markdown — the summary above, where else I publish, and every talk with its
-  slides and video. The site root serves these same bytes to a request whose
-  `Accept` names `text/markdown`.
+  abstract, slides and video. The site root serves these same bytes to a request
+  whose `Accept` names `text/markdown`.
 - [Talks dataset](https://jaredsburrows.com/api/talks.json): the talks as JSON,
   newest first, each with its date, title, venue, location, event link, abstract
   and — where they exist — Speaker Deck and YouTube ids.
-- [Talks API](https://jaredsburrows.com/api/openapi.json): OpenAPI 3.1
+- [Talks API](https://jaredsburrows.com/api/): the documentation page, with the
+  endpoints and an example response.
+- [OpenAPI description](https://jaredsburrows.com/api/openapi.json): OpenAPI 3.1
   description of the two read-only endpoints over that dataset, advertised in the
   RFC 9727 catalog at
   [/.well-known/api-catalog](https://jaredsburrows.com/.well-known/api-catalog).
@@ -41,6 +43,10 @@ authentication, no user data and no write surface.
 - [Crawl and training permissions](https://jaredsburrows.com/robots.txt):
   `ai-train=yes, search=yes, ai-input=yes` for every user agent, with nothing
   disallowed.
+
+## Contact
+
+- [Email](mailto:jaredsburrows@gmail.com): jaredsburrows@gmail.com.
 - [Security contact](https://jaredsburrows.com/.well-known/security.txt): where
   to report a vulnerability.
 
@@ -52,5 +58,5 @@ authentication, no user data and no write surface.
   BurrowsApps.
 - [GitHub](https://github.com/jaredsburrows): gradle-license-plugin, plus repos
   I should archive.
-- [LinkedIn](https://linkedin.com/in/jaredsburrows): the resume version of all
+- [LinkedIn](https://www.linkedin.com/in/jaredsburrows): the resume version of all
   this.

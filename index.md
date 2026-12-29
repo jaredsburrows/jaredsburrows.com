@@ -15,7 +15,7 @@ by millions. Open-source maintainer and conference speaker, including Droidcon.
 - [GitHub](https://github.com/jaredsburrows) — gradle-license-plugin, plus
   repos I should archive.
 - [X / Twitter](https://x.com/jaredsburrows) — @jaredsburrows.
-- [LinkedIn](https://linkedin.com/in/jaredsburrows) — the resume version of all
+- [LinkedIn](https://www.linkedin.com/in/jaredsburrows) — the resume version of all
   this.
 - [Stack Overflow](https://stackoverflow.com/users/950427/jared-burrows) —
   where I answer Android questions.
@@ -31,6 +31,10 @@ GDG SF Meetup — San Francisco, CA, USA — 2017-11-08.
 [Event](https://web.archive.org/web/20230121093345/https://gdg.community.dev/events/details/google-gdg-san-francisco-presents-interns-say-hello-often-the-road-to-single-dex-lean-android-applications/)
 · [Slides](https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450)
 
+Lean Android applications with small APK sizes and low method counts are hard to come by nowadays as some of the most used libraries such as AppCompat and Play Services continue to grow in size. In an increasingly mobile first world, it is important to try and maintain a lean application in order to avoid loading extra DEX files, slowing down local development builds and increasing the size of the updates you ship to your customers.
+
+This talk is centered around how I was able to lower Yammer for Android’s method count down to a single DEX and will give several tips on how to help you lower the number of methods and overall APK size of your application.
+
 ### Make Your Build Great Again
 
 Droidcon — San Francisco, CA, USA — 2017-11-05.
@@ -38,12 +42,18 @@ Droidcon — San Francisco, CA, USA — 2017-11-05.
 · [Slides](https://speakerdeck.com/player/4206b3835eb141ba84cb91cb95cef7f6)
 · [Video](https://www.youtube.com/watch?v=rvwAlbtbtmM)
 
+Slow builds have been plaguing Android development since the very beginning, especially for large multi-dex projects. As libraries tend to grow in size and the more libraries an application consumes it will slow down the build, especially when an application goes over the multi-dex limit. Libraries aren't the only thing that can slow down the build, adding many Gradle plugins and repositories can increase the time it takes to configure the Gradle build. This talk will be centered around how I was able to decrease Yammer for Android's Gradle build times by optimizing our use of the Android Gradle plugin and the Gradle setup of our multi-project build and will give several tools and tips on how to help you profile and decrease your build times as well.
+
 ### The Road to Single Dex
 
 Gradle Summit — Palo Alto, CA, USA — 2017-06-22.
 [Event](https://web.archive.org/web/20170630105307/https://summit.gradle.com/)
 · [Slides](https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450)
 · [Video](https://www.youtube.com/watch?v=ZmI-NZ1akow)
+
+Lean Android applications with small APK sizes and low method counts are hard to come by nowadays as some of the most used libraries such as AppCompat and Play Services continue to grow in size. In an increasingly mobile first world, it is important to try and maintain a lean application in order to avoid loading extra DEX files, slowing down local development builds and increasing the size of the updates you ship to your customers.
+
+This talk is centered around how I was able to lower Yammer for Android’s method count down to a single DEX and will give several tips on how to help you lower the number of methods and overall APK size of your application.
 
 ## For agents
 

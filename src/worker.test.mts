@@ -135,6 +135,7 @@ const MARKDOWN = new Response('# Jared Burrows\n', {
     'content-type': 'text/markdown; charset=utf-8',
     etag: MARKDOWN_ETAG,
     'cache-control': 'public, max-age=3600',
+    link: '<https://jaredsburrows.com/>; rel="canonical"',
   },
 });
 
@@ -155,6 +156,8 @@ test('/ with Accept: text/markdown is answered with the twin', async () => {
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(response.headers.get('cache-control'), UNCACHEABLE,
     'a TTL on /index.md must not follow the twin onto /, where two representations share one URL');
+  assert.equal(response.headers.get('link'), '<https://jaredsburrows.com/>; rel="canonical"',
+    'the twin names / as canonical, and none of the HTML page\'s preloads come with it');
   assert.equal(await response.text(), '# Jared Burrows\n');
 
   // One subrequest, for the twin, with a neutral Accept: this fetch names an
