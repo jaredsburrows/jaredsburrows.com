@@ -126,11 +126,17 @@ let failed = 0;
 // writing empty content does not exercise it. A function is handed the copy's
 // path, for a mutation that is not about content.
 type Overrides = Record<string, string | Buffer | null | ((file: string) => void)>;
+// The validator's clock: 100 days before the real security.txt expires, so no
+// test here starts failing on a date, or when the file is renewed.
+const realExpires = /^Expires: (.+)$/m.exec(fs.readFileSync(path.join(repoRoot, '.well-known/security.txt'), 'utf8'))?.[1] ?? '';
+assert.ok(!Number.isNaN(Date.parse(realExpires)), 'fixture assumption broken: security.txt has no Expires date');
+const NOW = new Date(Date.parse(realExpires) - 100 * 86_400_000).toISOString();
 /**
  * @param overrides Repo-relative path to the content to write over its copy,
  *   null to delete it, or a function to call on it.
+ * @param now The time the validator is told it is.
  */
-const runValidator = (overrides: Overrides): { code: number, stdout: string, stderr: string } => {
+const runValidator = (overrides: Overrides, now = NOW): { code: number, stdout: string, stderr: string } => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'validate-site-test-'));
   try {
     for (const name of fs.readdirSync(repoRoot)) {
@@ -143,7 +149,7 @@ const runValidator = (overrides: Overrides): { code: number, stdout: string, std
       else fs.writeFileSync(path.join(tmp, name), content);
     }
     try {
-      const stdout = execFileSync('node', [validator, tmp], { encoding: 'utf8' });
+      const stdout = execFileSync('node', [validator, tmp, now], { encoding: 'utf8' });
       return { code: 0, stdout, stderr: '' };
     } catch (error) {
       // execFileSync throws an Error carrying the child's exit status and pipes.
@@ -2458,6 +2464,68 @@ if (process.getuid?.() !== 0) {
     1, `index.html og:image is ${CARD_URL}, which could not be read`);
 }
 
+// --- security.txt expires. One second either side of each limit, on a clock
+// the test sets.
+const SECURITY_TXT = '.well-known/security.txt';
+const EXPIRES = '2030-06-30T12:00:00.000Z';
+const securityTxt = (...expires: string[]) => ['Contact: mailto:security@example.com', ...expires, 'Preferred-Languages: en', ''].join('\n');
+const beforeExpiry = (days: number, seconds = 0) => new Date(Date.parse(EXPIRES) - days * 86_400_000 - seconds * 1000).toISOString();
+const WARNING = `::warning file=${SECURITY_TXT}::`;
+/** @param expected 'silent', 'warning', or text the error must contain. */
+const testExpiry = (name: string, content: string | null, now: string, expected: string) => {
+  try {
+    const result = runValidator({ [SECURITY_TXT]: content }, now);
+    const warns = result.stdout.split('\n').some((line) => line.startsWith(WARNING));
+    const output = `exit ${result.code}\n${result.stdout}\n${result.stderr}`;
+    if (expected === 'silent' || expected === 'warning') {
+      assert.strictEqual(result.code, 0, output);
+      assert.strictEqual(warns, expected === 'warning', output);
+    } else {
+      assert.strictEqual(result.code, 1, output);
+      assert.ok(result.stderr.includes(expected), output);
+      assert.ok(!warns, output);
+    }
+    console.log(`ok - ${name}`);
+    passed += 1;
+  } catch (error) {
+    console.error(`not ok - ${name}`);
+    console.error(`  ${(error as Error).message}`);
+    failed += 1;
+  }
+};
+for (const [when, now, expected] of [
+  ['a second more than 366 days before', beforeExpiry(366, 1), 'more than 366 days away'],
+  ['366 days before', beforeExpiry(366), 'silent'],
+  ['a second more than 60 days before', beforeExpiry(60, 1), 'silent'],
+  ['60 days before', beforeExpiry(60), 'warning'],
+  ['15 days before', beforeExpiry(15), 'warning'],
+  ['a second more than 14 days before', beforeExpiry(14, 1), 'warning'],
+  ['14 days before', beforeExpiry(14), 'expires in 14 days'],
+  ['a second before', beforeExpiry(0, 1), 'expires in 0 days'],
+  ['at the moment of', beforeExpiry(0), 'expired on'],
+  ['a day after', beforeExpiry(-1), 'expired on'],
+]) {
+  testExpiry(`security.txt ${when} its expiry: ${expected}`, securityTxt(`Expires: ${EXPIRES}`), now, expected);
+}
+const NOT_ONE = 'needs exactly one Expires line';
+const NOT_A_DATE = 'is not an RFC 3339 date and time';
+for (const [name, content, expected] of [
+  ['missing', null, 'is missing'],
+  ['without Expires', securityTxt(), NOT_ONE],
+  ['with Expires only in a comment', securityTxt(`# Expires: ${EXPIRES}`), NOT_ONE],
+  ['with Expires twice', securityTxt(`Expires: ${EXPIRES}`, `expires: ${EXPIRES}`), NOT_ONE],
+  ['with an empty Expires', securityTxt('Expires:'), NOT_A_DATE],
+  ['with a date and no time', securityTxt('Expires: 2030-06-30'), NOT_A_DATE],
+  ['with a date in words', securityTxt('Expires: 30 June 2030'), NOT_A_DATE],
+  ['with a month that does not exist', securityTxt('Expires: 2030-13-01T00:00:00Z'), NOT_A_DATE],
+  ['with a day that does not exist', securityTxt('Expires: 2030-02-30T00:00:00Z'), NOT_A_DATE],
+  ['with a lower-case name, an offset and CRLF', securityTxt('expires: 2030-06-30T14:00:00+02:00').replaceAll('\n', '\r\n'), 'silent'],
+] as const) {
+  testExpiry(`security.txt ${name}: ${expected}`, content, beforeExpiry(100), expected);
+}
+testExpiry('a mistyped year fails the build', securityTxt('Expires: 2099-06-30T12:00:00Z'), beforeExpiry(100), 'more than 366 days away');
+testExpiry('an offset counts toward the expiry', securityTxt('Expires: 2030-06-30T14:00:00+02:00'), beforeExpiry(14), 'expires in 14 days');
+testExpiry('a clock the validator cannot read fails the build', securityTxt(`Expires: ${EXPIRES}`), 'tomorrow', 'is not a time this can read');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

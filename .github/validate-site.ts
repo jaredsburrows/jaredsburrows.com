@@ -60,6 +60,11 @@ const root = path.resolve(process.argv[2] ?? path.join(__dirname, '..'));
 const read = (name: string) => fs.readFileSync(path.join(root, name), 'utf8');
 const errors: string[] = [];
 const bad = (message: string) => errors.push(message);
+// Printed as GitHub annotations. They show on the run and fail nothing.
+const warnings: { file: string, message: string }[] = [];
+// The second argument is the time to check against, so a test can set it.
+const now = Date.parse(process.argv[3] ?? new Date().toISOString());
+if (Number.isNaN(now)) bad(`${process.argv[3]} is not a time this can read — pass an ISO 8601 date and time, or nothing for the current time`);
 // `catch (error)` binds `unknown` under checkJs. This returns exactly what
 // `error.message` returned before -- including `undefined` for a non-Error
 // throw -- so every message below reads the same; it only moves the assertion
@@ -2337,9 +2342,44 @@ for (const [file, , pathname] of INDEXABLE_PAGES) {
   }
 }
 
+// --- security.txt expires. RFC 9116 requires the date, and past it a reader is
+// to treat the contact as stale. Nothing on the site changes that day, so CI
+// says so ahead of time: a warning from 60 days out, a failure from 14.
+// A date over a year away fails too: the RFC advises against it, and a mistyped
+// year would keep this silent for decades.
+const SECURITY_TXT = '.well-known/security.txt';
+const DAY_MS = 86_400_000;
+if (!fs.existsSync(path.join(root, SECURITY_TXT))) {
+  bad(`${SECURITY_TXT} is missing — it is where a security report is told to go`);
+} else {
+  const expires = [...read(SECURITY_TXT).matchAll(/^Expires:(.*)$/gim)].map(([, value]) => value.trim());
+  const [value = ''] = expires;
+  const day = /^(\d{4}-\d\d-\d\d)T\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/i.exec(value)?.[1];
+  const expiry = Date.parse(value);
+  // Date.parse reads February 30 as March 2, so the day is read back.
+  const isDate = day !== undefined && !Number.isNaN(expiry) && new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
+  const left = expiry - now;
+  const daysLeft = Math.floor(left / DAY_MS);
+  const renew = 'set Expires to a date less than a year ahead';
+  if (expires.length !== 1) {
+    bad(`${SECURITY_TXT} needs exactly one Expires line and has ${expires.length} (RFC 9116, section 2.5.5)`);
+  } else if (!isDate) {
+    bad(`${SECURITY_TXT} Expires is ${JSON.stringify(value)}, which is not an RFC 3339 date and time, such as 2027-05-18T05:00:00Z`);
+  } else if (left <= 0) {
+    bad(`${SECURITY_TXT} expired on ${value} — ${renew}`);
+  } else if (left <= 14 * DAY_MS) {
+    bad(`${SECURITY_TXT} expires in ${daysLeft} days, on ${value} — ${renew}`);
+  } else if (left > 366 * DAY_MS) {
+    bad(`${SECURITY_TXT} Expires is ${value}, more than 366 days away — ${renew}`);
+  } else if (left <= 60 * DAY_MS) {
+    warnings.push({ file: SECURITY_TXT, message: `Expires in ${daysLeft} days, on ${value}. From 14 days before, this fails the build: ${renew}.` });
+  }
+}
+
+for (const { file, message } of warnings) console.log(`::warning file=${file}::${message}`);
 if (errors.length > 0) {
   console.error(`✗ ${root}:`);
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, agent note, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, agent note, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing, security.txt expiry)');

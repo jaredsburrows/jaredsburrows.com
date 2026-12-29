@@ -313,6 +313,11 @@ one the Worker is routed for.
 node --test src/oauth.test.mts
 ```
 
+### Renew security.txt
+
+Before `Expires` in `.well-known/security.txt` passes, set it to a date less
+than a year ahead: CI warns from 60 days before and fails from 14.
+
 ### The Worker
 
 `src/worker.mts` is the server code on this site. `_headers` and
