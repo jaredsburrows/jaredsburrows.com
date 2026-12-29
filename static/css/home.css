@@ -408,16 +408,21 @@ span.talk-row .tg {
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.85));
 }
 
-/* One note under the list, set like .meta and the footer. It is the only
-   thing on the page a person can click to reach /api/ or /llms.txt. Never inside a row, so
-   --text-4 only has to clear --bg. */
+/* One note under the list, set like .meta and the footer. It is the only thing
+   on the page a person can click to reach /api/ or /llms.txt. Never inside a
+   row, so --text-4 only has to clear --bg. */
 .talks-api {
   margin: 14px 0 0;
   font-size: 13px;
-  /* Wraps to a second line on a 375px screen, as nav .d does. */
+  /* Two lines on a wide screen, three on a phone. */
   line-height: 1.45;
   color: var(--text-4);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+/* "JSON API" split over two lines has no hit area around it: see ::after. */
+.talks-api a {
+  white-space: nowrap;
 }
 
 footer {

@@ -224,6 +224,7 @@ test('links that stand on their own have a hit area at least 24px tall', () => {
     assert.equal(declared(homeCss, `${link}::after`, 'position'), 'absolute', `${link}: the hit area takes up space`);
     assert.equal(declared(homeCss, `${link}::after`, 'inset'), '-4px 0', `${link}: the hit area is too short`);
   }
+  assert.equal(declared(homeCss, '.talks-api a', 'white-space'), 'nowrap', 'a link split over two lines loses its hit area');
   assert.equal(declared(homeCss, '.talk-body .talk-meta a', 'padding-top'), '9px', 'the links in a talk are too short to tap');
 });
 

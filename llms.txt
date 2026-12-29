@@ -9,8 +9,9 @@ cross-platform template in Kotlin Multiplatform. I've spoken at Droidcon and
 Gradle Summit.
 
 A personal site: one page of bio, open-source projects and conference talks,
-plus a machine-readable twin of each. Everything below is an anonymous GET —
-this origin has no authentication, no user data and no write surface.
+plus a machine-readable twin of each. Everything below is anonymous: files are
+read with GET, and `/mcp` and `/a2a` take POST. This origin has no
+authentication, no user data and no write surface.
 
 ## Site
 
