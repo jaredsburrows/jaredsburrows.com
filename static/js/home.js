@@ -46,13 +46,13 @@
         frame.title = title;
         frame.setAttribute('loading', 'lazy');
         frame.setAttribute('allow', allow);
-        frame.setAttribute('allowfullscreen', '');
         frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
         return frame;
     };
     const card = (href, thumb, label) => {
         const link = el('a', 'talk-ext');
         Object.assign(link, { href, target: '_blank', rel: 'noopener' });
+        link.setAttribute('aria-describedby', 'new-tab');
         const img = el('img');
         img.src = thumb;
         img.alt = '';
@@ -72,6 +72,12 @@
                 : embed(`https://speakerdeck.com/player/${speakerdeck}`, `${title} (slides)`, 'fullscreen'));
         }
     };
+    const setOpen = (item, open) => {
+        item.classList.toggle('open', open);
+        item.querySelector('.talk-row').setAttribute('aria-expanded', String(open));
+        item.querySelector('.talk-panel').inert = !open;
+        item.querySelector('.tg').textContent = open ? '−' : '+';
+    };
     const list = document.getElementById('talks-list');
     for (const [index, item] of list.querySelectorAll('.talk').entries()) {
         const row = item.querySelector('.talk-row');
@@ -80,25 +86,17 @@
         const toggle = row.querySelector('.tg');
         panel.id = `talk-panel-${index + 1}`;
         row.setAttribute('aria-controls', panel.id);
-        row.setAttribute('aria-expanded', 'false');
-        panel.inert = true;
+        setOpen(item, getComputedStyle(toggle).visibility === 'hidden' || panel.contains(document.activeElement));
         row.disabled = false;
         let loaded = false;
         row.addEventListener('click', () => {
-            const open = item.classList.toggle('open');
-            row.setAttribute('aria-expanded', String(open));
-            panel.inert = !open;
-            toggle.textContent = open ? '−' : '+';
+            const open = !item.classList.contains('open');
+            setOpen(item, open);
             if (!open)
                 return;
             for (const other of list.querySelectorAll('.talk.open')) {
-                if (other === item)
-                    continue;
-                other.classList.remove('open');
-                other.querySelector('.talk-panel').inert = true;
-                const otherRow = other.querySelector('.talk-row');
-                otherRow.setAttribute('aria-expanded', 'false');
-                otherRow.querySelector('.tg').textContent = '+';
+                if (other !== item)
+                    setOpen(other, false);
             }
             if (!loaded) {
                 loaded = true;

@@ -1977,6 +1977,17 @@ for (const [what, from, to, message] of [
     1, message);
 }
 
+// --- A link that opens a new tab tells a screen reader so.
+testFiles('a new-tab link without its description fails the build',
+  { 'index.html': originalIndexHtml.replace('rel="me noopener" aria-describedby="new-tab"', 'rel="me noopener"') },
+  1, 'index.html link to https://blog.jaredsburrows.com opens a new tab without aria-describedby="new-tab"');
+testFiles('new-tab links with nothing to point at fail the build',
+  { 'index.html': originalIndexHtml.replace('<p id="new-tab" hidden>Opens in a new tab</p>', '') },
+  1, 'index.html has links that open a new tab and no element with id="new-tab"');
+testFiles('the rule covers /api/ too',
+  { 'api/index.html': originalApiHtml.replace('<a href="/">go', '<a href="/" target="_blank">go') },
+  1, ['api/index.html has links that open a new tab', 'api/index.html link to / opens a new tab']);
+
 // --- The open-source list is written three times: rows on the page, lines in
 // index.md and llms.txt.
 const PROJECT_LINE = 'Gradle plugin that generates an HTML license report for your project.';

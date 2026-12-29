@@ -57,8 +57,8 @@
          grid drops the column the glyph was in, at both widths. The rows are
          disabled in the markup until home.js enables them, which keeps them out
          of the tab order; a screen reader still announces them, as unavailable
-         buttons. home.css styles that state, so it also holds when home.js
-         fails to load. After the stylesheet, so these win on source order
+         buttons. home.css styles that state, and opens the panels itself when
+         home.js fails to load. After the stylesheet, so these win on source order
          alone. -->
     <noscript>
       <style>
@@ -225,35 +225,35 @@
         </div>
       </div>
       <nav aria-label="Elsewhere">
-        <a href="https://blog.jaredsburrows.com" target="_blank" rel="me noopener">
+        <a href="https://blog.jaredsburrows.com" target="_blank" rel="me noopener" aria-describedby="new-tab">
           <span class="t">Blog</span>
           <span class="d">Longer posts, usually about Android or Gradle.</span>
-          <span class="ar">→</span>
+          <span class="ar" aria-hidden="true">↗</span>
         </a>
-        <a href="https://burrowsapps.com" target="_blank" rel="me noopener">
+        <a href="https://burrowsapps.com" target="_blank" rel="me noopener" aria-describedby="new-tab">
           <span class="t">Mobile apps</span>
           <span class="d">Android apps I've published under BurrowsApps.</span>
-          <span class="ar">→</span>
+          <span class="ar" aria-hidden="true">↗</span>
         </a>
-        <a href="https://github.com/jaredsburrows" target="_blank" rel="me noopener">
+        <a href="https://github.com/jaredsburrows" target="_blank" rel="me noopener" aria-describedby="new-tab">
           <span class="t">GitHub</span>
           <span class="d">All of my public repositories.</span>
-          <span class="ar">→</span>
+          <span class="ar" aria-hidden="true">↗</span>
         </a>
-        <a href="https://x.com/jaredsburrows" target="_blank" rel="me noopener">
+        <a href="https://x.com/jaredsburrows" target="_blank" rel="me noopener" aria-describedby="new-tab">
           <span class="t">X / Twitter</span>
           <span class="d">@jaredsburrows</span>
-          <span class="ar">→</span>
+          <span class="ar" aria-hidden="true">↗</span>
         </a>
-        <a href="https://www.linkedin.com/in/jaredsburrows" target="_blank" rel="me noopener">
+        <a href="https://www.linkedin.com/in/jaredsburrows" target="_blank" rel="me noopener" aria-describedby="new-tab">
           <span class="t">LinkedIn</span>
           <span class="d">The resume version of all this.</span>
-          <span class="ar">→</span>
+          <span class="ar" aria-hidden="true">↗</span>
         </a>
-        <a href="https://stackoverflow.com/users/950427/jared-burrows" target="_blank" rel="me noopener">
+        <a href="https://stackoverflow.com/users/950427/jared-burrows" target="_blank" rel="me noopener" aria-describedby="new-tab">
           <span class="t">Stack Overflow</span>
           <span class="d">Where I answer Android questions.</span>
-          <span class="ar">→</span>
+          <span class="ar" aria-hidden="true">↗</span>
         </a>
       </nav>
       <div class="projects">
@@ -262,25 +262,25 @@
              they go stale. index.md and llms.txt list the same four, and
              validate-site.ts holds both to these rows. -->
         <nav aria-labelledby="open-source">
-          <a href="https://github.com/jaredsburrows/gradle-license-plugin" target="_blank" rel="noopener">
+          <a href="https://github.com/jaredsburrows/gradle-license-plugin" target="_blank" rel="noopener" aria-describedby="new-tab">
             <span class="t">gradle-license-plugin</span>
             <span class="d">Gradle plugin that generates an HTML license report for your project.</span>
-            <span class="ar">→</span>
+            <span class="ar" aria-hidden="true">↗</span>
           </a>
-          <a href="https://github.com/jaredsburrows/android-gif-search" target="_blank" rel="noopener">
+          <a href="https://github.com/jaredsburrows/android-gif-search" target="_blank" rel="noopener" aria-describedby="new-tab">
             <span class="t">android-gif-search</span>
             <span class="d">Android GIF search app built with Jetpack Compose, coroutines, Hilt, and Retrofit.</span>
-            <span class="ar">→</span>
+            <span class="ar" aria-hidden="true">↗</span>
           </a>
-          <a href="https://github.com/jaredsburrows/kmp-template" target="_blank" rel="noopener">
+          <a href="https://github.com/jaredsburrows/kmp-template" target="_blank" rel="noopener" aria-describedby="new-tab">
             <span class="t">kmp-template</span>
             <span class="d">Kotlin Multiplatform template for Android, iOS, and web (JS and Wasm).</span>
-            <span class="ar">→</span>
+            <span class="ar" aria-hidden="true">↗</span>
           </a>
-          <a href="https://github.com/jaredsburrows/android-gradle-java-app-template" target="_blank" rel="noopener">
+          <a href="https://github.com/jaredsburrows/android-gradle-java-app-template" target="_blank" rel="noopener" aria-describedby="new-tab">
             <span class="t">android-gradle-java-app-template</span>
             <span class="d">Java Android app template with Gradle, Robolectric, Espresso, and Mockito.</span>
-            <span class="ar">→</span>
+            <span class="ar" aria-hidden="true">↗</span>
           </a>
         </nav>
       </div>
@@ -307,8 +307,8 @@
                 <div class="talk-body">
                   <p>Lean Android applications with small APK sizes and low method counts are hard to come by nowadays as some of the most used libraries such as AppCompat and Play Services continue to grow in size. In an increasingly mobile first world, it is important to try and maintain a lean application in order to avoid loading extra DEX files, slowing down local development builds and increasing the size of the updates you ship to your customers.</p>
                   <p>This talk is centered around how I was able to lower Yammer for Android’s method count down to a single DEX and will give several tips on how to help you lower the number of methods and overall APK size of your application.</p>
-                  <p class="talk-meta"><a href="https://web.archive.org/web/20230121093345/https://gdg.community.dev/events/details/google-gdg-san-francisco-presents-interns-say-hello-often-the-road-to-single-dex-lean-android-applications/" target="_blank" rel="noopener">GDG SF Meetup · San Francisco, CA, USA ↗</a></p>
-                  <noscript><p class="talk-meta"><a href="https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450" target="_blank" rel="noopener" aria-label="Slides: The Road to Single Dex, GDG SF Meetup">Slides ↗</a></p></noscript>
+                  <p class="talk-meta"><a href="https://web.archive.org/web/20230121093345/https://gdg.community.dev/events/details/google-gdg-san-francisco-presents-interns-say-hello-often-the-road-to-single-dex-lean-android-applications/" target="_blank" rel="noopener" aria-describedby="new-tab">GDG SF Meetup · San Francisco, CA, USA ↗</a></p>
+                  <noscript><p class="talk-meta"><a href="https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450" target="_blank" rel="noopener" aria-describedby="new-tab" aria-label="Slides: The Road to Single Dex, GDG SF Meetup">Slides ↗</a></p></noscript>
                 </div>
               </div>
             </div>
@@ -326,8 +326,8 @@
               <div class="talk-inner">
                 <div class="talk-body">
                   <p>Slow builds have been plaguing Android development since the very beginning, especially for large multi-dex projects. As libraries tend to grow in size and the more libraries an application consumes it will slow down the build, especially when an application goes over the multi-dex limit. Libraries aren't the only thing that can slow down the build, adding many Gradle plugins and repositories can increase the time it takes to configure the Gradle build. This talk will be centered around how I was able to decrease Yammer for Android's Gradle build times by optimizing our use of the Android Gradle plugin and the Gradle setup of our multi-project build and will give several tools and tips on how to help you profile and decrease your build times as well.</p>
-                  <p class="talk-meta"><a href="https://web.archive.org/web/20171019135514/https://sf.droidcon.com/" target="_blank" rel="noopener">Droidcon · San Francisco, CA, USA ↗</a></p>
-                  <noscript><p class="talk-meta"><a href="https://www.youtube.com/watch?v=rvwAlbtbtmM" target="_blank" rel="noopener" aria-label="Video: Make Your Build Great Again, Droidcon">Video ↗</a> · <a href="https://speakerdeck.com/player/4206b3835eb141ba84cb91cb95cef7f6" target="_blank" rel="noopener" aria-label="Slides: Make Your Build Great Again, Droidcon">Slides ↗</a></p></noscript>
+                  <p class="talk-meta"><a href="https://web.archive.org/web/20171019135514/https://sf.droidcon.com/" target="_blank" rel="noopener" aria-describedby="new-tab">Droidcon · San Francisco, CA, USA ↗</a></p>
+                  <noscript><p class="talk-meta"><a href="https://www.youtube.com/watch?v=rvwAlbtbtmM" target="_blank" rel="noopener" aria-describedby="new-tab" aria-label="Video: Make Your Build Great Again, Droidcon">Video ↗</a> · <a href="https://speakerdeck.com/player/4206b3835eb141ba84cb91cb95cef7f6" target="_blank" rel="noopener" aria-describedby="new-tab" aria-label="Slides: Make Your Build Great Again, Droidcon">Slides ↗</a></p></noscript>
                 </div>
               </div>
             </div>
@@ -346,8 +346,8 @@
                 <div class="talk-body">
                   <p>Lean Android applications with small APK sizes and low method counts are hard to come by nowadays as some of the most used libraries such as AppCompat and Play Services continue to grow in size. In an increasingly mobile first world, it is important to try and maintain a lean application in order to avoid loading extra DEX files, slowing down local development builds and increasing the size of the updates you ship to your customers.</p>
                   <p>This talk is centered around how I was able to lower Yammer for Android’s method count down to a single DEX and will give several tips on how to help you lower the number of methods and overall APK size of your application.</p>
-                  <p class="talk-meta"><a href="https://web.archive.org/web/20170630105307/https://summit.gradle.com/" target="_blank" rel="noopener">Gradle Summit · Palo Alto, CA, USA ↗</a></p>
-                  <noscript><p class="talk-meta"><a href="https://www.youtube.com/watch?v=ZmI-NZ1akow" target="_blank" rel="noopener" aria-label="Video: The Road to Single Dex, Gradle Summit">Video ↗</a> · <a href="https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450" target="_blank" rel="noopener" aria-label="Slides: The Road to Single Dex, Gradle Summit">Slides ↗</a></p></noscript>
+                  <p class="talk-meta"><a href="https://web.archive.org/web/20170630105307/https://summit.gradle.com/" target="_blank" rel="noopener" aria-describedby="new-tab">Gradle Summit · Palo Alto, CA, USA ↗</a></p>
+                  <noscript><p class="talk-meta"><a href="https://www.youtube.com/watch?v=ZmI-NZ1akow" target="_blank" rel="noopener" aria-describedby="new-tab" aria-label="Video: The Road to Single Dex, Gradle Summit">Video ↗</a> · <a href="https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450" target="_blank" rel="noopener" aria-describedby="new-tab" aria-label="Slides: The Road to Single Dex, Gradle Summit">Slides ↗</a></p></noscript>
                 </div>
               </div>
             </div>
@@ -356,9 +356,10 @@
         <p class="talks-api">These talks are also available as a <a href="api/">JSON API</a>.</p>
       </div>
       <footer>
-        <span>Built by <a href="https://burrowsapps.com" title="Burrows Applications" target="_blank" rel="me noopener">Burrows Applications</a></span>
+        <span>Built by <a href="https://burrowsapps.com" title="Burrows Applications" target="_blank" rel="me noopener" aria-describedby="new-tab">Burrows Applications ↗</a></span>
         <span class="yr">Jared Burrows © <span id="year">2026</span></span>
       </footer>
+      <p id="new-tab" hidden>Opens in a new tab</p>
     </main>
   </body>
 </html>

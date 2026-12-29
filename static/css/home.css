@@ -18,7 +18,9 @@
   --faint: light-dark(#6b675e, #8b8880);
   --dot: light-dark(#d5d1c9, #3a3934);
   --link: light-dark(#3f3c36, #c9c6bf);
-  --link-underline: light-dark(#cfcbc3, #3a3934);
+  /* The mark that says "link", so it has to be visible itself: 3:1 on --bg,
+     3.26 light and 3.27 dark. */
+  --link-underline: light-dark(#8f8a80, #69665f);
   --avatar-bg: light-dark(#e3e0d9, #2a2a28);
 }
 
@@ -36,6 +38,20 @@ a:focus-visible,
 button:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 2px;
+}
+
+/* Every inline link on the site. The padding makes the 13px ones at least 16px
+   tall to a pointer. In running text it moves nothing; where the link is a flex
+   item, as in .meta, it adds 2px to the box, so .meta aligns on the baseline. */
+.meta a,
+.talk-body .talk-meta a,
+.talks-api a,
+footer a,
+.api a {
+  padding-top: 2px;
+  color: var(--link);
+  text-decoration: none;
+  border-bottom: 1px solid var(--link-underline);
 }
 
 .wrap {
@@ -94,7 +110,7 @@ h1 {
 .meta {
   display: flex;
   gap: 10px;
-  align-items: center;
+  align-items: baseline;
   font-size: 13px;
   color: var(--text-4);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
@@ -103,12 +119,6 @@ h1 {
 
 .meta .dot {
   color: var(--dot);
-}
-
-.meta a {
-  color: var(--link);
-  text-decoration: none;
-  border-bottom: 1px solid var(--link-underline);
 }
 
 nav {
@@ -156,6 +166,7 @@ nav .d {
 nav .ar {
   font-size: 13px;
   color: var(--faint);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
 /* The heading opens this list, as it does the talks below it. */
@@ -185,8 +196,7 @@ nav .ar {
   flex-direction: column;
 }
 
-.talks h2,
-.projects h2 {
+h2 {
   margin: 0 0 8px;
   font-size: 11px;
   font-weight: 600;
@@ -279,6 +289,32 @@ nav .ar {
   grid-template-rows: 1fr;
 }
 
+/* With scripting on and home.js missing, nothing would ever open a panel. The
+   rows are disabled until home.js runs, so rows still disabled after three
+   seconds mean it is not coming: lay every panel open and drop the glyph, as
+   the noscript stylesheet does. An animation, because it is the only clock CSS
+   has. Once home.js enables a row the selector stops matching; if it was only
+   late, it reads the hidden glyph and keeps the panels open. */
+.talk:has(.talk-row:disabled) .talk-panel {
+  animation: lay-open 0s 3s forwards;
+}
+
+.talk-row:disabled .tg {
+  animation: drop-glyph 0s 3s forwards;
+}
+
+@keyframes lay-open {
+  to {
+    grid-template-rows: 1fr;
+  }
+}
+
+@keyframes drop-glyph {
+  to {
+    visibility: hidden;
+  }
+}
+
 .talk-inner {
   overflow: hidden;
   min-height: 0;
@@ -300,12 +336,6 @@ nav .ar {
 .talk-body .talk-meta {
   font-size: 13px;
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-}
-
-.talk-body .talk-meta a {
-  color: var(--link);
-  text-decoration: none;
-  border-bottom: 1px solid var(--link-underline);
 }
 
 .talk-body iframe {
@@ -368,12 +398,6 @@ nav .ar {
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
-.talks-api a {
-  color: var(--link);
-  text-decoration: none;
-  border-bottom: 1px solid var(--link-underline);
-}
-
 footer {
   display: flex;
   flex-wrap: wrap;
@@ -386,15 +410,6 @@ footer {
   font-size: 13px;
   color: var(--faint);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-}
-
-/* Was color: inherit, which made the link identical to the text around it and
-   left a 1.5:1 underline as its only affordance. --link matches .meta a and
-   .talk-meta a, so every link on the page is now marked the same way. */
-footer a {
-  color: var(--link);
-  text-decoration: none;
-  border-bottom: 1px solid var(--link-underline);
 }
 
 @media (max-width: 560px) {
@@ -441,6 +456,21 @@ footer a {
 
   .talk-body {
     margin-left: 0;
+  }
+
+  /* Speaker Deck's title bar and buttons keep their size however small the
+     frame is, and at 16:9 on a phone they cover half the slide. The player
+     centers the slide, so 66px above and below it (the height the buttons take)
+     leaves the slide clear. 64px is .wrap's side padding. The player is
+     transparent there and its labels are white, hence a dark background in both
+     themes. color-scheme matches the player, which is light only: in a dark
+     page the browser would otherwise paint its canvas opaque white over that
+     background. */
+  .talk-body iframe[src^='https://speakerdeck.com/'] {
+    aspect-ratio: auto;
+    height: calc((100vw - 64px) * 9 / 16 + 132px);
+    background: #1c1c1a;
+    color-scheme: light;
   }
 }
 

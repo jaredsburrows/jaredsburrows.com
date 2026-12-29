@@ -763,7 +763,7 @@ const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '
 const escapeAttribute = (text: string) => escapeText(text).replace(/"/g, '&quot;');
 /** @param name Accessible name, when the visible label is not enough. */
 const externalLink = (href: string, label: string, name?: string) =>
-  `<a href="${escapeAttribute(href)}" target="_blank" rel="noopener"${name === undefined ? '' : ` aria-label="${escapeAttribute(name)}"`}>${escapeText(label)} ↗</a>`;
+  `<a href="${escapeAttribute(href)}" target="_blank" rel="noopener" aria-describedby="new-tab"${name === undefined ? '' : ` aria-label="${escapeAttribute(name)}"`}>${escapeText(label)} ↗</a>`;
 /** One talk as the lines of its element, indented from its own start tag. */
 const renderTalk = (talk: Talk): string[] => {
   const [year, month] = talk.date.split('-');
@@ -1815,6 +1815,22 @@ if (!fs.existsSync(llmsPath)) {
   }
 }
 
+// --- Links that open a new tab say so. The arrow says it to the eye; a screen
+// reader gets it from one hidden sentence every such link points at, which
+// leaves the link's own name alone.
+for (const [file, html] of [['index.html', indexHtml], ['404.html', notFoundHtml], ['api/index.html', apiHtml]]) {
+  const tags = startTags(html);
+  const newTab = tags.filter((tag) => /^<a\b/i.test(tag) && attributeOf(tag, 'target') === '_blank');
+  if (newTab.length > 0 && !tags.some((tag) => attributeOf(tag, 'id') === 'new-tab')) {
+    bad(`${file} has links that open a new tab and no element with id="new-tab" to say so`);
+  }
+  for (const tag of newTab) {
+    if (attributeOf(tag, 'aria-describedby') !== 'new-tab') {
+      bad(`${file} link to ${attributeOf(tag, 'href')} opens a new tab without aria-describedby="new-tab" — a screen reader user is moved with no warning`);
+    }
+  }
+}
+
 // --- The open-source list. The rows on the homepage are the copy a human
 // edits; index.md and llms.txt restate them for agents, one line per project.
 // Both are rendered from the rows and compared as a block, so a project added,
@@ -2185,4 +2201,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, open-source list, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
