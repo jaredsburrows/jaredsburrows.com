@@ -17,7 +17,7 @@
     // the Worker reads /index.md and how everything it does not negotiate is
     // served: without this the script has no way to reach the files at all.
     "binding": "ASSETS",
-    // Six route-first patterns, all exact matches. Broadening any of them (or
+    // Seven route-first patterns, all exact matches. Broadening any of them (or
     // setting this to true) would put every request for every asset through a
     // billed invocation. "/mcp" does not capture "/mcp/server-card": the card
     // is a static asset, checked under `wrangler dev`. "/a2a" is the A2A
@@ -27,9 +27,11 @@
     // "/oauth/jwks.json" beside them is a static asset and stays one. "/404" is
     // the not-found page asked for by name: the asset router serves 404.html
     // there with a 200, and the Worker's only job on it is to say 404 instead.
+    // "/api/" is the documentation page alone, which needs a fresh CSP nonce per
+    // response; "/api/talks.json" and the other files under it stay assets.
     // A path that does not exist never comes through here — not_found_handling
     // above answers it, with the right status, without invoking anything.
-    "run_worker_first": ["/", "/mcp", "/a2a", "/oauth/authorize", "/oauth/token", "/404"]
+    "run_worker_first": ["/", "/mcp", "/a2a", "/oauth/authorize", "/oauth/token", "/api/", "/404"]
   },
   // Observability on, as #139 set it. Both switches have to say so: wrangler's
   // normalizeObservability only fills fields that are `undefined` and the deploy

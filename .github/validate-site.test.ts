@@ -266,6 +266,11 @@ testFiles('the *.analytics.google.com wildcard does not satisfy the apex require
   dropSources(['https://analytics.google.com']), 1,
   'connect-src does not allow https://analytics.google.com');
 
+// The gate cases below edit GTM's inline loader, so its hash stops matching and
+// the build fails on that alone. What they assert is that the measurement
+// requirement is not among the failures.
+const EDITED_LOADER = 'matches no inline <script> on any page';
+
 // Gate: with no gtag.js/gtm.js load in index.html the requirement drops out
 // instead of freezing a host list into a site that no longer measures.
 testFiles('removing the tag loads drops the measurement requirement', (() => {
@@ -273,7 +278,7 @@ testFiles('removing the tag loads drops the measurement requirement', (() => {
     content.replace(/googletagmanager\.com\/(?:gtag\/js|gtm\.js)/g, 'googletagmanager.com/ns.html');
   const dropped = dropSources(MEASUREMENT_SOURCES);
   return { ...dropped, 'index.html': neutralize(dropped['index.html']) };
-})(), 0);
+})(), 1, EDITED_LOADER, 'connect-src does not allow');
 
 // The gate matches the loader by parsed host and path, so a URL that merely
 // contains the tag host as a substring must not switch the requirement on.
@@ -292,7 +297,7 @@ for (const lookalike of [
       .replace('https://www.googletagmanager.com/gtm.js', lookalike);
     assert.ok(html.includes(lookalike), `fixture assumption broken: ${lookalike} was not substituted in`);
     return { ...dropped, 'index.html': html };
-  })(), 0);
+  })(), 1, EDITED_LOADER, 'connect-src does not allow');
 }
 
 // --- Edge-injected CSP coverage: Cloudflare adds the Web Analytics beacon to
@@ -323,6 +328,85 @@ testFiles('the beacon requirement survives removing the gtag/gtm loads', (() => 
   const dropped = dropSources(EDGE_INJECTED_SOURCES);
   return { ...dropped, 'index.html': neutralize(dropped['index.html']) };
 })(), 1, 'script-src does not allow https://static.cloudflareinsights.com');
+
+// --- Inline code runs by hash. Each mutation is one an ordinary edit makes.
+const HASH = /'sha256-[^']+'/;
+const [SCRIPT_SRC, STYLE_SRC] = ['script-src', 'style-src'].map((name) =>
+  originalHeaders.match(new RegExp(`(?<=;) ${name} [^;]+`))?.[0] ?? '');
+assert.ok(HASH.test(SCRIPT_SRC) && HASH.test(STYLE_SRC), 'fixture assumption broken: _headers has no hashes in script-src or style-src');
+// The meta tag repeats style-src exactly, so both copies change together.
+const withPolicy = (from: string, to: string): Record<string, string> => ({
+  '_headers': originalHeaders.replace(from, () => to),
+  'index.html': originalIndexHtml.replace(from, () => to),
+});
+
+testFiles('an edited inline script fails the build and prints its new hash',
+  { 'index.html': originalIndexHtml.replace("gtag('js', new Date());", "gtag('js',  new Date());") },
+  1, ["CSP script-src is missing 'sha256-", 'an inline <script> in index.html is blocked', 'matches no inline <script> on any page']);
+testFiles('an edited inline style on /api/ fails the build',
+  { 'api/index.html': fs.readFileSync(path.join(repoRoot, 'api/index.html'), 'utf8').replace('<style>', '<style>\n') },
+  1, ["CSP style-src is missing 'sha256-", 'an inline <style> in api/index.html is blocked']);
+testFiles('a new inline script on the 404 page fails the build',
+  { '404.html': fs.readFileSync(path.join(repoRoot, '404.html'), 'utf8').replace('</head>', '<script>void 0</script></head>') },
+  1, 'an inline <script> in 404.html is blocked');
+testFiles('an external script needs no hash',
+  { '404.html': fs.readFileSync(path.join(repoRoot, '404.html'), 'utf8').replace('</head>', '<script src="/static/js/home.js"></script></head>') },
+  0);
+testFiles('a hash that matches nothing fails the build',
+  withPolicy(STYLE_SRC, `${STYLE_SRC} 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='`),
+  1, 'matches no inline <style> on any page');
+testFiles("'unsafe-inline' back in style-src fails the build",
+  withPolicy(STYLE_SRC, `${STYLE_SRC} 'unsafe-inline'`),
+  1, "CSP style-src lists 'unsafe-inline'");
+testFiles("'unsafe-inline' back in script-src fails the build",
+  { '_headers': originalHeaders.replace(SCRIPT_SRC, () => `${SCRIPT_SRC} 'unsafe-inline'`) },
+  1, "CSP script-src lists 'unsafe-inline'");
+testFiles('a constant nonce in _headers fails the build',
+  { '_headers': originalHeaders.replace(SCRIPT_SRC, () => `${SCRIPT_SRC} 'nonce-abc123'`) },
+  1, "CSP script-src lists 'nonce-abc123'");
+// S60, B36: each of these lets inline code run again while every hash is still
+// in place. The meta tag repeats what it has to, so nothing else is wrong.
+for (const [what, directive] of [
+  ['script-src-elem', " script-src-elem 'self' 'unsafe-inline'"],
+  ['script-src-attr', " script-src-attr 'unsafe-inline'"],
+  ['style-src-elem', " style-src-elem 'self' 'unsafe-inline'"],
+  ['style-src-attr', " style-src-attr 'unsafe-inline'"],
+  ['Script-Src-Elem', " Script-Src-Elem 'self' 'unsafe-inline'"],
+] as const) {
+  testFiles(`a ${what} directive fails the build`,
+    withPolicy(" object-src 'none'", `${directive}; object-src 'none'`),
+    1, `sets ${what.toLowerCase()}, which overrides`);
+}
+// A browser obeys the first of two and ignores the second.
+testFiles('a looser script-src ahead of the real one fails the build',
+  { '_headers': originalHeaders.replace(SCRIPT_SRC, () => ` script-src 'self' 'unsafe-inline';${SCRIPT_SRC}`) },
+  1, '_headers CSP has script-src twice');
+testFiles('a repeated directive in the meta tag fails the build',
+  { 'index.html': originalIndexHtml.replace("; object-src 'none'", "; object-src 'none'; Object-Src 'self'") },
+  1, 'index.html meta CSP has object-src twice');
+for (const source of ['data:', 'https:', "'sha384-AAAA'", "'UNSAFE-INLINE'", "'unsafe-eval'", 'https://example.com']) {
+  testFiles(`${source} in script-src fails the build`,
+    withPolicy(' https://static.cloudflareinsights.com https://*.googletagmanager.com; style-src', ` https://static.cloudflareinsights.com https://*.googletagmanager.com ${source}; style-src`),
+    1, `CSP script-src lists ${source}`);
+}
+testFiles('a host in style-src fails the build',
+  withPolicy(STYLE_SRC, `${STYLE_SRC} https://example.com`),
+  1, 'CSP style-src lists https://example.com');
+for (const [what, from, to] of [
+  ['with hashes', "script-src 'self' 'unsafe-inline'", `${SCRIPT_SRC.trim().split(' https://')[0]}`],
+  ["without 'unsafe-inline'", "script-src 'self' 'unsafe-inline'", "script-src 'self'"],
+  ['with an extra origin', "script-src 'self' 'unsafe-inline'", "script-src 'self' 'unsafe-inline' https://example.com"],
+] as const) {
+  assert.ok(originalIndexHtml.includes(from), 'fixture assumption broken: the meta CSP no longer allows inline scripts');
+  testFiles(`a meta script-src ${what} fails the build`,
+    { 'index.html': originalIndexHtml.replace(from, () => to) },
+    1, 'CSP drift: script-src differs');
+}
+for (const attribute of ['style="color:red"', 'onclick="void 0"', "STYLE='color:red'"]) {
+  testFiles(`a ${attribute.split('=')[0]} attribute fails the build`,
+    { 'index.html': originalIndexHtml.replace('<footer>', `<footer ${attribute}>`) },
+    1, `index.html has a ${attribute.split('=')[0].toLowerCase()} attribute, which the CSP blocks`);
+}
 
 // --- RFC 9727 API catalog. The catalog, the OpenAPI description and
 // api/talks.json are three files that all restate the same facts, and nothing
@@ -814,7 +898,7 @@ testFiles('a robots.txt Agentmap of //jaredsburrows.com/.well-known/nope.json fa
 // literal `</script>`. Every body below is valid JSON and was read in full —
 // and reported clean — while a browser or scraper stopped at the breakout and
 // parsed the rest as markup, into a page whose script-src is 'self'
-// 'unsafe-inline'. Nothing in the committed blocks is anywhere near this
+// the CSP's hashes. Nothing in the committed blocks is anywhere near this
 // today; the guard is what keeps the class closed as `description` and the
 // other free-prose fields get edited again.
 const addJsonLdField = (field: string) =>
@@ -2146,6 +2230,14 @@ testFiles('a not-found path the Worker handles but nothing routes fails the buil
 testFiles('a Worker that no longer names the not-found path fails the build',
   { 'src/worker.mts': originalWorkerSource.replace("const NOT_FOUND_PATH = '/404';", "const MISSING_PAGE = '/404';") },
   1, 'src/worker.mts does not declare NOT_FOUND_PATH');
+
+// --- The nonce is made in the Worker, so both pages have to reach it.
+for (const pathname of ['/', '/api/']) {
+  assert.ok(originalWrangler.includes(`"${pathname}", `), `fixture assumption broken: run_worker_first no longer lists ${pathname}`);
+  testFiles(`${pathname} left off run_worker_first fails the build`,
+    { 'wrangler.jsonc': originalWrangler.replace(`"${pathname}", `, '') },
+    1, `run_worker_first does not route ${pathname} to the Worker`);
+}
 
 // --- The description is a search snippet, so it has to fit in one. It used to
 // be the whole 324-character bio, of which a result page shows about half.

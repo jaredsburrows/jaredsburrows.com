@@ -6,7 +6,7 @@ My blog, presentations, GitHub, and social links.
 [![Build](https://github.com/jaredsburrows/jaredsburrows.com/workflows/build/badge.svg)](https://github.com/jaredsburrows/jaredsburrows.com/actions)
 [![Twitter Follow](https://img.shields.io/twitter/follow/jaredsburrows.svg?style=social)](https://twitter.com/jaredsburrows)
 
-Personal website. Cloudflare Workers serves the repo from its edge; six routes — `/`, `/mcp`, `/a2a`, `/oauth/authorize`, `/oauth/token` and `/404` — also run `src/worker.mts` (see "The Worker"). Everything served is a file committed here — the only compiled output is `static/js/*.js`, built from the `.ts` beside it and committed too (see "Browser scripts").
+Personal website. Cloudflare Workers serves the repo from its edge; seven routes — `/`, `/api/`, `/mcp`, `/a2a`, `/oauth/authorize`, `/oauth/token` and `/404` — also run `src/worker.mts` (see "The Worker"). Everything served is a file committed here — the only compiled output is `static/js/*.js`, built from the `.ts` beside it and committed too (see "Browser scripts").
 
 ### Preview the website
 
@@ -28,8 +28,45 @@ npx wrangler dev
 ### Caching
 
 Production TTLs live in `_headers`: CSS/JS cache for an hour, images and icons
-for 30 days, HTML revalidates on every view — so changes converge on their own,
+for 30 days, `/` is fetched again on every view and `/api/` after an hour — so changes converge on their own,
 no cache-busting query strings.
+
+### Content Security Policy
+
+The policy is in `_headers`. No inline script or style runs unless its SHA-256
+is listed there, so after editing one — the analytics snippets, the `<noscript>`
+styles in `index.html`, the `<style>` in `api/index.html` — run
+`node .github/validate-site.ts` and paste the hash it prints. `style` and `on*`
+attributes are blocked outright. A host that serves scripts or styles has to be
+in the validator's `CODE_SOURCES` too.
+
+Cloudflare injects one more inline script into every HTML page, for bot
+detection. It differs on each request, so it cannot be hashed. `src/worker.mts`
+adds a new nonce to `script-src` on `/`, `/api/` and `/404`, and Cloudflare
+copies it onto that script. Three things follow:
+
+- Those pages are sent `private` in `Cache-Control`, and always whole, never as
+  a 304. A shared cache would give one visitor's nonce to the next, and a 304
+  would leave a stored page on an old policy.
+- The 404 page for a path that does not exist never passes through the Worker,
+  so the injected script is blocked there and the browser console says so. The
+  page itself has no scripts. Routing every unknown path through the Worker
+  would bill each one to silence that.
+- `index.html` repeats the policy in a meta tag for local previews. Cloudflare
+  does not read a nonce from there, and a browser enforces both policies, so
+  that copy keeps `'unsafe-inline'` in `script-src` where the header has hashes.
+  CI requires exactly that difference and no other.
+
+A tag added in Google Tag Manager as Custom HTML is an inline script and will be
+blocked. The container holds only the Google tag today.
+
+Considered and left out:
+
+- `sandbox` on the talk embeds. Both players need `allow-scripts` and
+  `allow-same-origin`, and with those two a cross-origin frame is already held
+  back by the browser from most of what the attribute stops.
+- `Cross-Origin-Resource-Policy: same-origin` on static files. The avatar, icon
+  and social card are published for other sites to load, and the rest is public.
 
 ### Browser scripts
 
@@ -286,16 +323,15 @@ with a non-zero q, and at least as preferred as `text/html` — it returns
 one media type twice with disagreeing q-values states no preference at all, and
 gets the HTML too.
 
-Revalidation works on both representations: `If-None-Match` and
+Revalidation works on the Markdown only: `If-None-Match` and
 `If-Modified-Since` are forwarded onto the `index.md` subrequest, so an agent
 that already holds the Markdown homepage gets a 304 rather than the document
-again. The two carry different ETags, so neither one's validator can ever
-produce a 304 for the other.
+again. The HTML is always sent whole (see "Content Security Policy").
 
-`assets.run_worker_first` in `wrangler.jsonc` scopes it to six paths — `/`,
-`/mcp`, `/a2a`, the two OAuth endpoints (see "OAuth metadata") and `/404` — and
-`assets.binding` is what gives it `env.ASSETS.fetch`. All six are exact
-matches, so `/mcp` does not capture `/mcp/server-card` and `/oauth/token` does
+`assets.run_worker_first` in `wrangler.jsonc` scopes it to seven paths — `/`,
+`/api/`, `/mcp`, `/a2a`, the two OAuth endpoints (see "OAuth metadata") and
+`/404` — and `assets.binding` is what gives it `env.ASSETS.fetch`. All seven are
+exact matches, so `/mcp` does not capture `/mcp/server-card` and `/oauth/token` does
 not capture `/oauth/jwks.json` — both stay static assets. Every other path is matched by Cloudflare's asset router before
 any code runs, so those requests are neither slowed down nor billed as Worker
 invocations.
@@ -316,7 +352,7 @@ page in the sitemap.
 Cloudflare's cache keys only on the URL and `Accept-Encoding` — it ignores
 `Vary` for every other request header, so a stored copy goes to every client
 whatever its `Accept` says. What keeps them apart is that `/` is never stored:
-Workers Assets serves it `max-age=0, must-revalidate`, so every hit revalidates
+Workers Assets serves it `max-age=0, must-revalidate`, so every hit goes back
 through the Worker. One agent request against a cacheable `/` would leave the
 Markdown in the edge cache for every browser and Googlebot behind it.
 

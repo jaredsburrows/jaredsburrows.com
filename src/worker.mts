@@ -1,10 +1,11 @@
 // Markdown content negotiation for the homepage, the front door for the MCP
 // server in mcp.mts, the A2A endpoint in a2a.mts and the two OAuth endpoints
 // in oauth.mts, and the status of the not-found page when it is asked for by
-// name — the six paths this site runs code on.
+// name, and a fresh CSP nonce on the HTML pages — the seven paths this site runs
+// code on.
 //
-// `assets.run_worker_first` in wrangler.jsonc scopes it to those six: every
-// other path (CSS, JS, images, /index.md itself, /api/*, the card at
+// `assets.run_worker_first` in wrangler.jsonc scopes it to those seven: every
+// other path (CSS, JS, images, /index.md itself, /api/*.json, the card at
 // /mcp/server-card, /oauth/jwks.json, and the 404 page as served for a path
 // that does not exist) is served by Cloudflare's asset router without ever
 // invoking this script, which is both faster and unbilled. Every pattern is an
@@ -13,7 +14,8 @@
 // answers it with either the hand-written markdown twin or the ordinary HTML
 // page. On `/mcp` it hands the request to mcp.mts, on `/oauth/authorize` and
 // `/oauth/token` to oauth.mts, on `/404` it puts a 404 on the page the asset
-// router would have served with a 200, and it does nothing else.
+// router would have served with a 200, and on `/api/` it adds the nonce and does
+// nothing else.
 //
 // `parseAccept`, `exactQuality`, `effectiveQuality`, `wantsMarkdown` and
 // `varyWithAccept` are ported from jaredsburrows/burrows.tools#279
@@ -86,12 +88,11 @@ const UNCACHEABLE = 'public, max-age=0, must-revalidate';
 
 /**
  * Statuses whose responses carry no body. `new Response()` throws when given one
- * of these together with a body, so a blind re-wrap would turn a revalidation
- * into a 500, and both paths below say what they do about it: the HTML path
- * hands the asset router's response straight back (safe — `_headers` has already
- * put `Vary: Accept` on `/`), while the markdown path must re-wrap, because the
- * media type it claims is not the one the asset was served as, and so passes a
- * null body explicitly.
+ * of these together with a body, so a blind re-wrap would turn one into a 500.
+ * The HTML path asks for none (it forwards no conditionals) and would hand one
+ * back as it came. The markdown path does answer 304, and must re-wrap it,
+ * because the media type it claims is not the one the asset was served as, so it
+ * passes a null body explicitly.
  */
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
@@ -235,6 +236,43 @@ export function varyWithAccept(existing: string | null | undefined): string {
   return `${existing}, Accept`;
 }
 
+/** The header the nonce goes in. */
+const CSP = 'content-security-policy';
+
+/**
+ * Adds a new nonce to `script-src` on an HTML response.
+ *
+ * It is for one script this repo does not contain. Cloudflare's bot detection
+ * injects an inline script into every HTML page, with the request's ray id and
+ * a timestamp in it, so no hash in `_headers` can match it. When the CSP
+ * response header carries a nonce, Cloudflare puts that nonce on its script;
+ * a policy in a meta tag is not read. The site's own inline scripts do not use
+ * it: they are allowed by hash.
+ *
+ * It has to be new on every response, and unguessable. A nonce written into
+ * `_headers` would be the same for everyone, and so would allow any injected
+ * script that bothered to read it.
+ *
+ * So the response is for one visitor: `public` in Cache-Control becomes
+ * `private`, or a shared cache could hand the nonce to the next one. A
+ * browser's own copy is fine, because the header and the script are stored
+ * together. Done here and not in `_headers`, which knows nothing of the nonce.
+ *
+ * Anything that is not HTML, or has no `script-src` to add to, is left alone.
+ *
+ * @param headers Changed in place.
+ */
+export function addScriptNonce(headers: Headers): void {
+  const policy = headers.get(CSP);
+  if (!policy || !headers.get('content-type')?.startsWith('text/html')) return;
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  headers.set(CSP, policy.split(';')
+    .map((directive) => (directive.trim().split(/\s+/)[0] === 'script-src' ? `${directive} 'nonce-${nonce}'` : directive))
+    .join(';'));
+  const caching = headers.get('cache-control');
+  if (caching) headers.set('cache-control', caching.replace(/\bpublic\b/i, 'private'));
+}
+
 /**
  * `assets.binding` from wrangler.jsonc: the static asset router, as a binding.
  *
@@ -268,10 +306,9 @@ async function notFoundPage(request: Request, env: Env): Promise<Response> {
   if (page.status !== 200) return page;
   // The headers are the page's own, which is how the CSP and the rest of what
   // `_headers` puts on every path stay on this response.
-  return new Response(request.method === 'HEAD' ? null : page.body, {
-    status: 404,
-    headers: page.headers,
-  });
+  const headers = new Headers(page.headers);
+  addScriptNonce(headers);
+  return new Response(request.method === 'HEAD' ? null : page.body, { status: 404, headers });
 }
 
 export default {
@@ -342,10 +379,19 @@ export default {
       }
     }
 
-    const response = await env.ASSETS.fetch(request);
+    // Without the conditionals, so the answer is the whole page and never a 304.
+    // An ETag covers the file and not its headers: a 304 would leave a stored
+    // page on the policy it arrived with, and a new policy on the 304 would not
+    // match the nonce already in the stored page.
+    const pageHeaders = new Headers(request.headers);
+    for (const name of CONDITIONAL_HEADERS) pageHeaders.delete(name);
+    const response = await env.ASSETS.fetch(new Request(request, { headers: pageHeaders }));
     if (NULL_BODY_STATUSES.has(response.status)) return response;
     const headers = new Headers(response.headers);
-    headers.set('vary', varyWithAccept(headers.get('vary')));
+    // Only `/` has a second representation. `/api/` comes through here for the
+    // nonce alone.
+    if (url.pathname === '/') headers.set('vary', varyWithAccept(headers.get('vary')));
+    addScriptNonce(headers);
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,

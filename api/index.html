@@ -38,7 +38,8 @@
 
     <!-- Page-specific and tiny: kept here rather than in home.css so the
          homepage's render-blocking stylesheet does not carry rules only this
-         page uses. style-src allows 'unsafe-inline' (see _headers). -->
+         page uses. style-src in _headers carries this block's hash, so an edit
+         here needs a new one: validate-site.ts prints it. -->
     <style>
       /* Each section is one item of .wrap's column, so the space inside it is
          set here alone; browser margins used to add to the column's gap. */
