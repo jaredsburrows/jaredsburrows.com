@@ -89,6 +89,48 @@ require("fs").writeFileSync("api/talks.json",
   JSON.stringify({talks:window.TALKS},null,2)+"\n")'
 ```
 
+The files answer `GET` and `HEAD` only. `_headers` sets `Allow: GET, HEAD` on
+`/api/*`, which the asset router also applies to its 405s, and
+`Access-Control-Allow-Origin: *` on each JSON file so a page on any origin can
+read it.
+
+### Compression
+
+Cloudflare compresses a [fixed list of media types](https://developers.cloudflare.com/speed/optimization/content/compression/)
+by default, and the registered types some files here have to be served as are
+not on it. Neither `_headers` nor the Worker can change that; one zone rule can.
+It lives in the dashboard, not in this repo (Rules > Create rule > Compression
+Rule):
+
+- **Rule name**: `Compress JSON media types`
+- **When incoming requests match**: Custom filter expression
+
+  ```
+  (http.response.content_type.media_type in {"application/openapi+json" "application/linkset+json" "application/mcp-server-card+json"})
+  ```
+
+- **Compression options**: Enable Brotli and Gzip compression (in the API:
+  action `compress_response`, algorithms `[{"name": "auto"}]`)
+
+To check it, look for `content-encoding` in:
+
+```
+curl -s -o /dev/null -D - -H 'Accept-Encoding: br, gzip' https://jaredsburrows.com/api/openapi.json
+```
+
+### Refresh the baked-in counts
+
+The GitHub follower and Stack Overflow reputation counts in `index.html` are
+what a crawler sees, and what a visitor sees until `home.js` has fetched live
+ones. To bring them up to date, run this and commit the diff:
+
+```
+npm run refresh-stats
+```
+
+It changes nothing if either API fails. No workflow runs it, because one would
+need write access to the repository.
+
 ### Markdown twin of the homepage
 
 `index.md` is a hand-written copy of `index.html` for agents that ask for
@@ -262,7 +304,8 @@ invocations.
 the asset router with `404.html` and a 404, and never reaches the Worker. But
 the router also serves that file at `/404` as an ordinary page, with a 200 — a
 page saying "Page not found" that reports success. The Worker returns the same
-page there with a 404. `/404.html` and `/404/` redirect to `/404`.
+page there with a 404. `/404.html` and `/404/` are 301s to `/404` in
+`_redirects`.
 
 `/index.html`, `/index`, `/api/index.html`, `/api/index` and `/api` are 301s in
 `_redirects`. The asset router would redirect all five itself, but with a 307,

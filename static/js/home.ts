@@ -15,8 +15,8 @@
   (document.getElementById('year') as HTMLElement).textContent = `${new Date().getFullYear()}`;
 
   // Live stats (fall back to baked-in text when offline/rate-limited).
-  // The baked-in numbers are a hand-maintained snapshot — no build step
-  // regenerates them — so they drift, and this swap is visible whenever they
+  // The baked-in numbers are a snapshot that `npm run refresh-stats` retakes
+  // when someone runs it, so they drift, and this swap is visible whenever they
   // have. The <head> preconnect hints exist to make it land sooner.
   (async () => {
     try {

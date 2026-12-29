@@ -2177,6 +2177,27 @@ for (const [file, , pathname] of INDEXABLE_PAGES) {
   }
 }
 
+// The not-found page is not in INDEXABLE_PAGES, and has two other spellings too.
+for (const source of ['/404.html', '/404/']) {
+  const rule = redirectRules.find(([from]) => from === source);
+  if (!rule || rule[1] !== '/404' || rule[2] !== '301') {
+    bad(`_redirects must send ${source} to /404 with a 301 — the asset router redirects it with a 307, which tells a crawler to keep asking for it`);
+  }
+}
+
+// --- /api/* says what it allows, and lets any origin read it. A 405 from the
+// asset router carries what _headers sets for the path, and nothing else says
+// which methods work. Each JSON file is read from disk, so a new endpoint is
+// asked for its rule here.
+if (!headerRuleValues('/api/*')?.includes('Allow: GET, HEAD')) {
+  bad('_headers "/api/*" rule does not set "Allow: GET, HEAD" — a 405 there would not say which methods work (RFC 9110, section 15.5.6)');
+}
+for (const name of fs.readdirSync(path.join(root, 'api')).filter((entry) => entry.endsWith('.json'))) {
+  if (!headerRuleValues(`/api/${name}`)?.includes('Access-Control-Allow-Origin: *')) {
+    bad(`_headers "/api/${name}" rule does not set "Access-Control-Allow-Origin: *" — a page on another origin could not read the public API`);
+  }
+}
+
 // --- /404 says 404. The asset router serves 404.html at /404 as an ordinary
 // page, with a 200, and src/worker.mts exists on that path only to put the
 // right status on it. That branch is reachable only while run_worker_first
@@ -2201,4 +2222,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /api/ methods + CORS, /404 routing)');

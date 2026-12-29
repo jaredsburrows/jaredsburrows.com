@@ -2102,6 +2102,32 @@ for (const [source, target] of [['/index', '/'], ['/api/index', '/api/'], ['/api
     1, `_redirects sends ${source} to ${target} with 302`);
 }
 
+for (const source of ['/404.html', '/404/']) {
+  const rule = `\n${source} /404 301\n`;
+  assert.ok(originalRedirects.includes(rule), `fixture assumption broken: _redirects has no "${rule.trim()}" line`);
+  testFiles(`dropping the ${source} redirect fails the build`,
+    { '_redirects': originalRedirects.replace(rule, '\n') },
+    1, `_redirects must send ${source} to /404 with a 301`);
+  testFiles(`a temporary ${source} redirect fails the build`,
+    { '_redirects': originalRedirects.replace(rule, `\n${source} /404 302\n`) },
+    1, `_redirects must send ${source} to /404 with a 301`);
+}
+
+// --- /api/*: a 405 names the methods that work, and any origin may read.
+testFiles('dropping Allow from /api/* fails the build',
+  { '_headers': originalHeaders.replace('  Allow: GET, HEAD\n', '') },
+  1, '"/api/*" rule does not set "Allow: GET, HEAD"');
+for (const name of ['talks.json', 'health.json', 'openapi.json']) {
+  const block = originalHeaders.match(new RegExp(`\\n/api/${name.replace('.', '\\.')}\\n(?:  .*\\n)+`))?.[0] ?? '';
+  assert.ok(block.includes('  Access-Control-Allow-Origin: *\n'), `fixture assumption broken: _headers has no CORS rule for /api/${name}`);
+  testFiles(`dropping CORS from /api/${name} fails the build`,
+    { '_headers': originalHeaders.replace(block, block.replace('  Access-Control-Allow-Origin: *\n', '')) },
+    1, `"/api/${name}" rule does not set "Access-Control-Allow-Origin: *"`);
+}
+testFiles('a new API file without a CORS rule fails the build',
+  { 'api/venues.json': '{}' },
+  1, '"/api/venues.json" rule does not set');
+
 // --- /404 says 404. The Worker's branch for it only runs if run_worker_first
 // sends the path there; without the route the asset router serves the
 // not-found page under a 200 again, and nothing else goes red.

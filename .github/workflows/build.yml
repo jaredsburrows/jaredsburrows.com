@@ -135,6 +135,11 @@ jobs:
       - name: Test the WebMCP tools
         run: node --test .github/webmcp.test.mts
 
+      # `npm run refresh-stats` rewrites two numbers in index.html. Run by hand;
+      # only its parsing is checked here, without the network.
+      - name: Test the stats refresh
+        run: node --test .github/refresh-stats.test.mts
+
       # The Worker decides whether / is HTML or Markdown, and getting that wrong
       # in the browser direction would serve a page with no HTML in it to every
       # visitor and to Googlebot. No deploy can tell you that; this truth table can.
