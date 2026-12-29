@@ -2345,6 +2345,8 @@ for (const [file, , pathname] of INDEXABLE_PAGES) {
 // --- security.txt expires. RFC 9116 requires the date, and past it a reader is
 // to treat the contact as stale. Nothing on the site changes that day, so CI
 // says so ahead of time: a warning from 60 days out, a failure from 14.
+// A date over a year away fails too: the RFC advises against it, and a mistyped
+// year would keep this silent for decades.
 const SECURITY_TXT = '.well-known/security.txt';
 const DAY_MS = 86_400_000;
 if (!fs.existsSync(path.join(root, SECURITY_TXT))) {
@@ -2367,6 +2369,8 @@ if (!fs.existsSync(path.join(root, SECURITY_TXT))) {
     bad(`${SECURITY_TXT} expired on ${value} — ${renew}`);
   } else if (left <= 14 * DAY_MS) {
     bad(`${SECURITY_TXT} expires in ${daysLeft} days, on ${value} — ${renew}`);
+  } else if (left > 366 * DAY_MS) {
+    bad(`${SECURITY_TXT} Expires is ${value}, more than 366 days away — ${renew}`);
   } else if (left <= 60 * DAY_MS) {
     warnings.push({ file: SECURITY_TXT, message: `Expires in ${daysLeft} days, on ${value}. From 14 days before, this fails the build: ${renew}.` });
   }

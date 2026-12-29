@@ -126,9 +126,11 @@ let failed = 0;
 // writing empty content does not exercise it. A function is handed the copy's
 // path, for a mutation that is not about content.
 type Overrides = Record<string, string | Buffer | null | ((file: string) => void)>;
-// The validator's clock, long before security.txt expires. Fixed, so that no
-// test here starts failing on a date.
-const NOW = '2027-01-01T00:00:00.000Z';
+// The validator's clock: 100 days before the real security.txt expires, so no
+// test here starts failing on a date, or when the file is renewed.
+const realExpires = /^Expires: (.+)$/m.exec(fs.readFileSync(path.join(repoRoot, '.well-known/security.txt'), 'utf8'))?.[1] ?? '';
+assert.ok(!Number.isNaN(Date.parse(realExpires)), 'fixture assumption broken: security.txt has no Expires date');
+const NOW = new Date(Date.parse(realExpires) - 100 * 86_400_000).toISOString();
 /**
  * @param overrides Repo-relative path to the content to write over its copy,
  *   null to delete it, or a function to call on it.
@@ -2492,6 +2494,8 @@ const testExpiry = (name: string, content: string | null, now: string, expected:
   }
 };
 for (const [when, now, expected] of [
+  ['a second more than 366 days before', beforeExpiry(366, 1), 'more than 366 days away'],
+  ['366 days before', beforeExpiry(366), 'silent'],
   ['a second more than 60 days before', beforeExpiry(60, 1), 'silent'],
   ['60 days before', beforeExpiry(60), 'warning'],
   ['15 days before', beforeExpiry(15), 'warning'],
@@ -2517,8 +2521,9 @@ for (const [name, content, expected] of [
   ['with a day that does not exist', securityTxt('Expires: 2030-02-30T00:00:00Z'), NOT_A_DATE],
   ['with a lower-case name, an offset and CRLF', securityTxt('expires: 2030-06-30T14:00:00+02:00').replaceAll('\n', '\r\n'), 'silent'],
 ] as const) {
-  testExpiry(`security.txt ${name}: ${expected}`, content, NOW, expected);
+  testExpiry(`security.txt ${name}: ${expected}`, content, beforeExpiry(100), expected);
 }
+testExpiry('a mistyped year fails the build', securityTxt('Expires: 2099-06-30T12:00:00Z'), beforeExpiry(100), 'more than 366 days away');
 testExpiry('an offset counts toward the expiry', securityTxt('Expires: 2030-06-30T14:00:00+02:00'), beforeExpiry(14), 'expires in 14 days');
 testExpiry('a clock the validator cannot read fails the build', securityTxt(`Expires: ${EXPIRES}`), 'tomorrow', 'is not a time this can read');
 
