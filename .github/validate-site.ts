@@ -546,6 +546,16 @@ for (const tag of startTags(notFoundHtml)) {
     bad(`404.html is served at any depth, so its ${attribute} ${JSON.stringify(value)} resolves against the missing URL and breaks below the root — write it root-relative, starting with /`);
   }
 }
+// Every page names the icon a phone uses for a saved page, and the not-found
+// page says whose site it is: a visitor there may have seen nothing else of it.
+for (const [file, html, line] of [
+  ['index.html', indexHtml, '<link rel="apple-touch-icon" href="apple-touch-icon.png">'],
+  ['404.html', notFoundHtml, '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'],
+  ['api/index.html', apiHtml, '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'],
+  ['404.html', notFoundHtml, '<a href="/">go to Jared Burrows\'s homepage</a>'],
+]) {
+  if (!withoutComments(html).includes(line)) bad(`${file} does not contain ${line}`);
+}
 for (const [, reference] of headers.matchAll(/Link:\s*<([^>]+)>/g)) {
   checkLocal('_headers Link', reference);
 }
@@ -2319,4 +2329,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing)');
