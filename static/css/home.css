@@ -158,12 +158,35 @@ nav .ar {
   color: var(--faint);
 }
 
-.talks {
+/* The heading opens this list, as it does the talks below it. */
+.projects nav {
+  border-top: 0;
+}
+
+/* Repository names are longer than the 150px title column, so these rows stack
+   the description under the title at every width, as all rows do on a phone. */
+.projects nav a {
+  grid-template-columns: 1fr auto;
+  row-gap: 6px;
+}
+
+.projects nav .d {
+  grid-column: 1 / -1;
+}
+
+.projects nav .ar {
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.talks,
+.projects {
   display: flex;
   flex-direction: column;
 }
 
-.talks h2 {
+.talks h2,
+.projects h2 {
   margin: 0 0 8px;
   font-size: 11px;
   font-weight: 600;
@@ -391,6 +414,7 @@ footer a {
 
   nav a {
     grid-template-columns: 1fr auto;
+    row-gap: 6px;
   }
 
   nav .d {

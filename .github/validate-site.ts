@@ -1815,6 +1815,34 @@ if (!fs.existsSync(llmsPath)) {
   }
 }
 
+// --- The open-source list. The rows on the homepage are the copy a human
+// edits; index.md and llms.txt restate them for agents, one line per project.
+// Both are rendered from the rows and compared as a block, so a project added,
+// dropped, reordered or reworded in one file alone fails, and the failure
+// prints the lines to paste.
+const projectsStart = indexHtml.indexOf('<div class="projects">');
+const projectsHtml = projectsStart === -1 ? '' : indexHtml.slice(projectsStart, indexHtml.indexOf('</nav>', projectsStart));
+/** The reverse of escapeAttribute: markdown and plain text carry the characters. */
+const unescapeText = (text: string) => text
+  .replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+const projectRows = [...projectsHtml
+  .matchAll(/<a href="([^"]+)"[^>]*>\s*<span class="t">([^<]+)<\/span>\s*<span class="d">([^<]+)<\/span>/g)]
+  .map(([, url, name, line]) => ({ url: unescapeText(url), name: unescapeText(name), line: unescapeText(line) }));
+const projectLinks = startTags(projectsHtml).filter((tag) => /^<a\b/i.test(tag)).length;
+if (projectRows.length === 0) {
+  bad('index.html has no <div class="projects"> with rows in it — the open-source section is missing, and index.md and llms.txt have nothing to be compared to');
+} else if (projectRows.length !== projectLinks) {
+  bad(`index.html: ${projectLinks} links in <div class="projects">, but only ${projectRows.length} can be read as a project row — each is <a href="…"> holding <span class="t">, then <span class="d">, with plain text in both, or index.md and llms.txt cannot be compared to it`);
+} else {
+  for (const [name, separator] of [[MARKDOWN_TWIN, ' — '], [LLMS_TXT, ': ']]) {
+    if (!fs.existsSync(path.join(root, name))) continue;
+    const list = projectRows.map((row) => `- [${row.name}](${row.url})${separator}${row.line}`).join('\n');
+    if (!read(name).includes(`\n## Open source\n\n${list}\n\n`)) {
+      bad(`${name}: the "## Open source" section is not what index.html lists — an agent would be told about different projects from the ones on the page. It should be exactly this:\n## Open source\n\n${list}`);
+    }
+  }
+}
+
 // --- One spelling per profile. LinkedIn was linked at linkedin.com on the page
 // and at www.linkedin.com in the JSON-LD, and burrowsapps.com the other way
 // around: to a crawler matching sameAs against the links, two profiles. The
@@ -2157,4 +2185,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage, id contract, file references, canonical URLs, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, open-source list, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, /404 routing)');

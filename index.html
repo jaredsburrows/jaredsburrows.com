@@ -14,11 +14,11 @@
     <title>Jared Burrows — Software Engineer</title>
     <!-- The search snippet, so it is cut to fit one: a result page shows about
          160 characters, and this used to be the whole 324-character bio. It
-         is that bio's first sentence, less two words. og:description and
+         is the bio's first sentence without "cross-platform". og:description and
          twitter:description below repeat it, index.md and llms.txt quote it,
          and validate-site.ts holds all of them to this tag. The full bio is
          the paragraph on the page and the description in the JSON-LD. -->
-    <meta name="description" content="Software engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
+    <meta name="description" content="Android and Kotlin engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
     <link rel="preload" href="static/image/avatar.webp" as="image" fetchpriority="high">
 
     <!-- Warms TLS for the two APIs home.js polls after parse, so the footer
@@ -126,8 +126,8 @@
             "url": "https://jaredsburrows.com/",
             "image": "https://jaredsburrows.com/static/image/avatar-460.jpg",
             "jobTitle": "Software Engineer",
-            "description": "Software engineer with 10+ years building mobile, cross-platform, and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman. I specialize in Android and Kotlin development, shipping award-winning apps used by millions. Open-source maintainer and conference speaker, including Droidcon.",
-            "knowsAbout": ["Android", "Kotlin", "Java", "Gradle"],
+            "description": "Android and Kotlin engineer with 10+ years building mobile, cross-platform, and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman. I've shipped award-winning apps used by millions. In open source, I maintain a Gradle plugin, an Android app, and a cross-platform template in Kotlin Multiplatform. I've spoken at Droidcon and Gradle Summit.",
+            "knowsAbout": ["Android", "Kotlin", "Kotlin Multiplatform", "Java", "Gradle"],
             "sameAs": [
               "https://blog.jaredsburrows.com",
               "https://burrowsapps.com",
@@ -186,7 +186,7 @@
          card's source. -->
     <meta property="og:type" content="website">
     <meta property="og:title" content="Jared Burrows — Software Engineer">
-    <meta property="og:description" content="Software engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
+    <meta property="og:description" content="Android and Kotlin engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
     <meta property="og:site_name" content="Jared Burrows">
     <meta property="og:url" content="https://jaredsburrows.com/">
     <meta property="og:image" content="https://jaredsburrows.com/static/image/social-card.jpg">
@@ -200,7 +200,7 @@
     <meta name="twitter:site" content="@jaredsburrows">
     <meta name="twitter:domain" content="jaredsburrows.com">
     <meta name="twitter:title" content="Jared Burrows — Software Engineer">
-    <meta name="twitter:description" content="Software engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
+    <meta name="twitter:description" content="Android and Kotlin engineer with 10+ years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
     <meta name="twitter:image" content="https://jaredsburrows.com/static/image/social-card.jpg">
     <meta name="twitter:image:alt" content="Jared Burrows, Software Engineer — portrait beside the name and jaredsburrows.com">
     <meta name="twitter:url" content="https://jaredsburrows.com/">
@@ -218,7 +218,7 @@
         <img class="avatar" src="static/image/avatar.webp" alt="Jared Burrows" width="104" height="104" fetchpriority="high" decoding="async">
         <div class="id-text">
           <h1>Jared Burrows</h1>
-          <p class="bio">Software engineer with 10+ years building mobile, cross-platform, and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman. I specialize in Android and Kotlin development, shipping award-winning apps used by millions. Open-source maintainer and conference speaker, including Droidcon.</p>
+          <p class="bio">Android and Kotlin engineer with 10+ years building mobile, cross-platform, and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman. I've shipped award-winning apps used by millions. In open source, I maintain a Gradle plugin, an Android app, and a cross-platform template in Kotlin Multiplatform. I've spoken at Droidcon and Gradle Summit.</p>
         </div>
         <div class="meta">
           <a href="mailto:jaredsburrows@gmail.com">email me</a><span class="dot">·</span><span id="gh-followers">500 followers on GitHub</span><span class="dot">·</span><span id="so-rep">55,963 rep on Stack Overflow</span>
@@ -237,7 +237,7 @@
         </a>
         <a href="https://github.com/jaredsburrows" target="_blank" rel="me noopener">
           <span class="t">GitHub</span>
-          <span class="d">gradle-license-plugin, plus repos I should archive.</span>
+          <span class="d">All of my public repositories.</span>
           <span class="ar">→</span>
         </a>
         <a href="https://x.com/jaredsburrows" target="_blank" rel="me noopener">
@@ -256,6 +256,34 @@
           <span class="ar">→</span>
         </a>
       </nav>
+      <div class="projects">
+        <h2 id="open-source">Open source</h2>
+        <!-- One line each, from the repository's own description. No star counts:
+             they go stale. index.md and llms.txt list the same four, and
+             validate-site.ts holds both to these rows. -->
+        <nav aria-labelledby="open-source">
+          <a href="https://github.com/jaredsburrows/gradle-license-plugin" target="_blank" rel="noopener">
+            <span class="t">gradle-license-plugin</span>
+            <span class="d">Gradle plugin that generates an HTML license report for your project.</span>
+            <span class="ar">→</span>
+          </a>
+          <a href="https://github.com/jaredsburrows/android-gif-search" target="_blank" rel="noopener">
+            <span class="t">android-gif-search</span>
+            <span class="d">Android GIF search app built with Jetpack Compose, coroutines, Hilt, and Retrofit.</span>
+            <span class="ar">→</span>
+          </a>
+          <a href="https://github.com/jaredsburrows/kmp-template" target="_blank" rel="noopener">
+            <span class="t">kmp-template</span>
+            <span class="d">Kotlin Multiplatform template for Android, iOS, and web (JS and Wasm).</span>
+            <span class="ar">→</span>
+          </a>
+          <a href="https://github.com/jaredsburrows/android-gradle-java-app-template" target="_blank" rel="noopener">
+            <span class="t">android-gradle-java-app-template</span>
+            <span class="d">Java Android app template with Gradle, Robolectric, Espresso, and Mockito.</span>
+            <span class="ar">→</span>
+          </a>
+        </nav>
+      </div>
       <div class="talks">
         <h2>Presentations</h2>
         <!-- Every talk, as markup: a reader without JavaScript and a crawler

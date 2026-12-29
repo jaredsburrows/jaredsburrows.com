@@ -96,13 +96,20 @@ Markdown instead of HTML. It opens with the H1, then quotes the page's
 `<meta name="description">` as a summary blockquote — the site's one description
 of itself, not a second one. Prose may follow that blockquote, but only carrying
 what the summary does not already say: the description is cut to fit a search
-result (CI holds it to 160 characters), so the bio's other two sentences are the
+result (CI holds it to 160 characters), so what it leaves out of the bio is the
 paragraph under it. Edit the file whenever you edit the homepage: CI fails if the
 blockquote stops matching the meta description, or if the talks, abstracts
 included, stop matching `static/js/talks.js`. `<link rel="alternate"
 type="text/markdown">` in the head points at it, and `_headers` sends
 `Link: <https://jaredsburrows.com/>; rel="canonical"` with it, so a search
 engine files the copy under the page.
+
+### Open source list
+
+The projects are rows in `index.html` and lines in `index.md` and `llms.txt`.
+Edit the rows, then run `node .github/validate-site.ts`: it prints the lines to
+paste into the other two. Describe a project from its repository description, and
+leave star counts out.
 
 ### Structured data
 

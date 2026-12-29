@@ -1,10 +1,12 @@
 # Jared Burrows
 
-> Software engineer with 10+ years building mobile and cloud products for Adobe,
-> Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.
+> Android and Kotlin engineer with 10+ years building mobile and cloud products
+> for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.
 
-I specialize in Android and Kotlin development, shipping award-winning apps used
-by millions. Open-source maintainer and conference speaker, including Droidcon.
+That work includes cross-platform products. I've shipped award-winning apps used
+by millions. In open source, I maintain a Gradle plugin, an Android app, and a
+cross-platform template in Kotlin Multiplatform. I've spoken at Droidcon and
+Gradle Summit.
 
 ## Elsewhere
 
@@ -12,13 +14,19 @@ by millions. Open-source maintainer and conference speaker, including Droidcon.
   or Gradle.
 - [Mobile apps](https://burrowsapps.com) — Android apps I've published under
   BurrowsApps.
-- [GitHub](https://github.com/jaredsburrows) — gradle-license-plugin, plus
-  repos I should archive.
+- [GitHub](https://github.com/jaredsburrows) — all of my public repositories.
 - [X / Twitter](https://x.com/jaredsburrows) — @jaredsburrows.
-- [LinkedIn](https://www.linkedin.com/in/jaredsburrows) — the resume version of all
-  this.
+- [LinkedIn](https://www.linkedin.com/in/jaredsburrows) — the resume version of
+  all this.
 - [Stack Overflow](https://stackoverflow.com/users/950427/jared-burrows) —
   where I answer Android questions.
+
+## Open source
+
+- [gradle-license-plugin](https://github.com/jaredsburrows/gradle-license-plugin) — Gradle plugin that generates an HTML license report for your project.
+- [android-gif-search](https://github.com/jaredsburrows/android-gif-search) — Android GIF search app built with Jetpack Compose, coroutines, Hilt, and Retrofit.
+- [kmp-template](https://github.com/jaredsburrows/kmp-template) — Kotlin Multiplatform template for Android, iOS, and web (JS and Wasm).
+- [android-gradle-java-app-template](https://github.com/jaredsburrows/android-gradle-java-app-template) — Java Android app template with Gradle, Robolectric, Espresso, and Mockito.
 
 ## Talks
 

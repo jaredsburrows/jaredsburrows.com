@@ -1977,6 +1977,41 @@ for (const [what, from, to, message] of [
     1, message);
 }
 
+// --- The open-source list is written three times: rows on the page, lines in
+// index.md and llms.txt.
+const PROJECT_LINE = 'Gradle plugin that generates an HTML license report for your project.';
+for (const [name, text] of [['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
+  assert.ok(text.includes(PROJECT_LINE), `fixture assumption broken: ${name} no longer describes gradle-license-plugin as ${JSON.stringify(PROJECT_LINE)}`);
+  testFiles(`a project reworded in ${name} alone fails the build`,
+    { [name]: text.replace(PROJECT_LINE, 'A Gradle plugin.') },
+    1, 'the "## Open source" section is not what index.html lists');
+}
+for (const [name, text] of [['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
+  testFiles(`a project missing from ${name} fails the build and prints the lines to paste`,
+    { [name]: text.split('\n').filter((line) => !line.startsWith('- [kmp-template]')).join('\n') },
+    1, [`${name}: the "## Open source" section`, '- [kmp-template](https://github.com/jaredsburrows/kmp-template)']);
+  testFiles(`a project only ${name} lists fails the build`,
+    { [name]: text.replace('- [kmp-template]', '- [old-repo](https://github.com/jaredsburrows/old-repo): Retired.\n- [kmp-template]') },
+    1, `${name}: the "## Open source" section`);
+}
+// B34: a row this check cannot read is a row nothing compares.
+const PROJECTS_END = '        </nav>\n      </div>\n      <div class="talks">';
+assert.ok(originalIndexHtml.includes(PROJECTS_END), 'fixture assumption broken: the open-source list no longer ends right before the talks');
+for (const description of ['<span class="d">Uses <code>x</code>.</span>', '<span class="d x">Uses x.</span>']) {
+  testFiles(`a project row the check cannot read fails the build: ${description}`,
+    { 'index.html': originalIndexHtml.replace(PROJECTS_END, () => `<a href="https://github.com/jaredsburrows/x"><span class="t">x</span>${description}</a>\n${PROJECTS_END}`) },
+    1, '5 links in <div class="projects">, but only 4 can be read');
+}
+// B35: escaped in HTML, plain in the two text files.
+testFiles('an ampersand in a project line is compared unescaped', {
+  'index.html': originalIndexHtml.replace(PROJECT_LINE, 'Licenses &amp; &lt;reports&gt;.'),
+  'index.md': originalIndexMd.replace(PROJECT_LINE, 'Licenses & <reports>.'),
+  'llms.txt': originalLlmsTxt.replace(PROJECT_LINE, 'Licenses & <reports>.'),
+}, 0);
+testFiles('a homepage without the open-source section fails the build',
+  { 'index.html': originalIndexHtml.replace('<div class="projects">', '<div>') },
+  1, 'index.html has no <div class="projects"> with rows in it');
+
 // --- One spelling per profile, and what the llms.txt index has to reach.
 const LINKEDIN = 'https://www.linkedin.com/in/jaredsburrows';
 for (const [name, text] of [['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
