@@ -68,6 +68,10 @@ This talk is centered around how I was able to lower Yammer for Android’s meth
 - The same talks as structured JSON: [`/api/talks.json`](/api/talks.json),
   described by [`/api/openapi.json`](/api/openapi.json) and advertised in
   [`/.well-known/api-catalog`](/.well-known/api-catalog).
+- The same talks over MCP: `POST /mcp`, with the tools `list_talks` and
+  `get_talk`, described by [`/mcp/server-card`](/mcp/server-card).
+- The same talks over A2A: `POST /a2a`, described by
+  [`/.well-known/agent-card.json`](/.well-known/agent-card.json).
 - Everything this site offers an agent, in one manifest:
   [`/.well-known/ard.json`](/.well-known/ard.json), also served at
   [`/.well-known/ai-catalog.json`](/.well-known/ai-catalog.json).

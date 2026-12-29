@@ -9,8 +9,9 @@ cross-platform template in Kotlin Multiplatform. I've spoken at Droidcon and
 Gradle Summit.
 
 A personal site: one page of bio, open-source projects and conference talks,
-plus a machine-readable twin of each. Everything below is an anonymous GET —
-this origin has no authentication, no user data and no write surface.
+plus a machine-readable twin of each. Everything below is anonymous: files are
+read with GET, and `/mcp` and `/a2a` take POST. This origin has no
+authentication, no user data and no write surface.
 
 ## Site
 
@@ -30,6 +31,9 @@ this origin has no authentication, no user data and no write surface.
 - [Agent manifest](https://jaredsburrows.com/.well-known/ard.json): everything
   this origin offers an agent, in one file. Served byte-identically at
   [/.well-known/ai-catalog.json](https://jaredsburrows.com/.well-known/ai-catalog.json).
+- [MCP server card](https://jaredsburrows.com/mcp/server-card): a Model Context
+  Protocol server at `/mcp` with two tools, `list_talks` and `get_talk`. The card
+  names the one protocol revision it speaks.
 - [A2A Agent Card](https://jaredsburrows.com/.well-known/agent-card.json): an
   A2A 1.0 agent at `/a2a` that answers a message with the talks, or with one
   talk when the message names its id.
