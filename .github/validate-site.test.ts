@@ -1969,6 +1969,18 @@ testFiles('a talk row inside an HTML comment is not counted',
   { 'index.html': originalIndexHtml.replace('<footer>', () => '<!-- <div class="talk"></div> -->\n      <footer>') },
   0);
 
+// --- Every page has the touch icon, and the 404 page names the site's owner.
+for (const [page, html, line] of [
+  ['index.html', originalIndexHtml, '<link rel="apple-touch-icon" href="apple-touch-icon.png">'],
+  ['404.html', originalNotFoundHtml, '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'],
+  ['api/index.html', originalApiHtml, '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'],
+  ['404.html', originalNotFoundHtml, '<a href="/">go to Jared Burrows\'s homepage</a>'],
+] as const) {
+  assert.ok(html.includes(line), `fixture assumption broken: ${page} has no ${line}`);
+  testFiles(`${page} without ${line} fails the build`, { [page]: html.replace(line, '') }, 1, `${page} does not contain ${line}`);
+  testFiles(`${page} with ${line} in a comment fails the build`, { [page]: html.replace(line, `<!-- ${line} -->`) }, 1, `${page} does not contain ${line}`);
+}
+
 // S52: the canonical block kept in a comment must not vouch for a live list
 // that says something else. The row count is right here, so only the
 // comparison can catch it.
