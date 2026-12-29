@@ -59,11 +59,10 @@
     <!-- Nothing can expand a talk without JavaScript, so with scripting off
          every panel is laid open, the toggle glyph is hidden, and the row's
          grid drops the column the glyph was in, at both widths. The rows are
-         disabled in the markup until home.js enables them, which keeps them out
-         of the tab order; a screen reader still announces them, as unavailable
-         buttons. home.css styles that state, and opens the panels itself when
-         home.js fails to load. After the stylesheet, so these win on source order
-         alone. -->
+         plain headings in the markup until home.js puts a button in each, so
+         nothing is announced or focused as a control that does not work.
+         home.css opens the panels itself when home.js fails to load. After the
+         stylesheet, so these win on source order alone. -->
     <noscript>
       <style>
         .talk-panel { grid-template-rows: 1fr; }
@@ -299,12 +298,12 @@
         <div id="talks-list">
           <div class="talk" data-speakerdeck="f87003a516e24a9fb11fcc119e535450">
             <h3>
-              <button class="talk-row" type="button" disabled>
+              <span class="talk-row">
                 <time class="dt" datetime="2017-11-08">Nov 2017</time>
                 <span class="tt">The Road to Single Dex</span>
                 <span class="vn">GDG SF Meetup</span>
                 <span class="tg" aria-hidden="true">+</span>
-              </button>
+              </span>
             </h3>
             <div class="talk-panel">
               <div class="talk-inner">
@@ -319,12 +318,12 @@
           </div>
           <div class="talk" data-youtube="rvwAlbtbtmM" data-speakerdeck="4206b3835eb141ba84cb91cb95cef7f6">
             <h3>
-              <button class="talk-row" type="button" disabled>
+              <span class="talk-row">
                 <time class="dt" datetime="2017-11-05">Nov 2017</time>
                 <span class="tt">Make Your Build Great Again</span>
                 <span class="vn">Droidcon</span>
                 <span class="tg" aria-hidden="true">+</span>
-              </button>
+              </span>
             </h3>
             <div class="talk-panel">
               <div class="talk-inner">
@@ -338,12 +337,12 @@
           </div>
           <div class="talk" data-youtube="ZmI-NZ1akow" data-speakerdeck="f87003a516e24a9fb11fcc119e535450">
             <h3>
-              <button class="talk-row" type="button" disabled>
+              <span class="talk-row">
                 <time class="dt" datetime="2017-06-22">Jun 2017</time>
                 <span class="tt">The Road to Single Dex</span>
                 <span class="vn">Gradle Summit</span>
                 <span class="tg" aria-hidden="true">+</span>
-              </button>
+              </span>
             </h3>
             <div class="talk-panel">
               <div class="talk-inner">

@@ -72,7 +72,7 @@ const monthYear = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric
 const expectedName = (talk: Talk) => `${monthYear.format(new Date(talk.date))} ${talk.title} ${talk.where}`;
 
 const itemsOf = (document: Document) => [...document.querySelectorAll<HTMLElement>('#talks-list .talk')];
-const rowOf = (item: HTMLElement) => item.querySelector('.talk-row') as HTMLButtonElement;
+const rowOf = (item: HTMLElement) => item.querySelector('.talk-row') as HTMLElement;
 const panelOf = (item: HTMLElement) => item.querySelector('.talk-panel') as HTMLElement;
 const embedTitles = (item: HTMLElement) => [...item.querySelectorAll('iframe')].map((frame) => frame.title);
 const embedSources = (item: HTMLElement) => [...item.querySelectorAll('iframe')].map((frame) => frame.src);
@@ -118,10 +118,12 @@ test('with scripting off, every talk is in the markup, newest first, and readabl
     assert.equal(item.querySelector('.vn')?.textContent, talk.where, `${name}: venue`);
     assert.equal(item.querySelector('time')?.getAttribute('datetime'), talk.date, `${name}: machine-readable date`);
 
-    // The accordion pattern: the row is a heading whose only content is the button.
+    // The row is a heading and nothing else: a control here would be announced,
+    // with no script to make it do anything.
     const heading = item.querySelector('h3');
     assert.ok(heading, `${name}: no h3, so the talk is missing from the page's outline`);
-    assert.deepEqual([...heading.children], [rowOf(item)], `${name}: the heading holds something besides the row button`);
+    assert.deepEqual([...heading.children], [rowOf(item)], `${name}: the heading holds something besides the row`);
+    assert.equal(item.querySelector('button, [role], [tabindex]'), null, `${name}: the markup has a control that nothing operates`);
 
     const abstract = [...item.querySelectorAll('.talk-body > p:not(.talk-meta)')].map((p) => p.textContent);
     assert.deepEqual(abstract, talk.description ?? [], `${name}: abstract`);
@@ -140,8 +142,6 @@ test('with scripting off, every talk is in the markup, newest first, and readabl
     // script is there to change.
     assert.equal(panelOf(item).hasAttribute('inert'), false, `${name}: panel is inert in the markup`);
     assert.equal(rowOf(item).hasAttribute('aria-expanded'), false, `${name}: row claims to be expandable in the markup`);
-    // A button that does nothing must not be a tab stop.
-    assert.equal(rowOf(item).disabled, true, `${name}: row is an operable button in the markup, with nothing to operate it`);
     assert.equal(rowOf(item).hasAttribute('aria-controls'), false, `${name}: row claims to control a panel in the markup`);
     assert.equal(nameOf(rowOf(item)), expectedName(talk), `${name}: accessible name`);
   });
@@ -187,22 +187,37 @@ test('with scripting off, a stylesheet lays every panel open', () => {
 // Both hold with scripting on too, which is when they matter most: home.js can
 // fail to load, and then no <noscript> override applies.
 test('home.css alone makes an unwired row look inert and its panel reachable', () => {
-  assert.equal(declared(homeCss, '.talk-row:disabled', 'cursor'), 'default');
-  assert.equal(declared(homeCss, '.talk-row:disabled', 'background'), 'none');
-  // :hover, :active and :disabled weigh the same, so only order decides.
+  // Everything that says "you can click this" is keyed on the button, so the
+  // span in the markup gets none of it.
+  assert.equal(declared(homeCss, 'button.talk-row', 'cursor'), 'pointer');
+  assert.equal(declared(homeCss, 'button.talk-row:hover', 'background'), 'var(--surface)');
+  assert.equal(declared(homeCss, 'button.talk-row:active', 'background'), 'var(--surface-2)');
+  assert.equal(declared(homeCss, '.talk-row', 'cursor'), undefined, 'a row that does nothing has a pointer cursor');
   for (const state of [':hover', ':active']) {
-    assert.ok(homeCss.indexOf('.talk-row:disabled {') > homeCss.indexOf(`.talk-row${state} {`),
-      `.talk-row${state} comes after .talk-row:disabled and would still highlight a dead row`);
+    assert.equal(declared(homeCss, `.talk-row${state}`, 'background'), undefined, `a row that does nothing reacts to ${state}`);
   }
   assert.equal(declared(homeCss, '.talk-panel:focus-within', 'grid-template-rows'), '1fr',
     'without home.js nothing makes the panels inert, so Tab reaches links inside a panel that stays collapsed');
 });
 
-test('home.css lays the talks open when home.js never enables the rows', () => {
-  const opener = declared(homeCss, '.talk:has(.talk-row:disabled) .talk-panel', 'animation');
+test('home.css lays the talks open when home.js never makes the rows buttons', () => {
+  const opener = declared(homeCss, '.talk:has(span.talk-row) .talk-panel', 'animation');
   assert.equal(opener, 'lay-open 0s 3s forwards', 'with scripting on and home.js missing, every abstract stays collapsed');
   assert.match(homeCss, /@keyframes lay-open \{\s*to \{\s*grid-template-rows: 1fr;/, 'the animation does not open the panel');
-  assert.equal(declared(homeCss, '.talk-row:disabled .tg', 'animation'), 'drop-glyph 0s 3s forwards');
+  assert.equal(declared(homeCss, 'span.talk-row .tg', 'animation'), 'drop-glyph 0s 3s forwards');
+});
+
+// WCAG 2.5.8 asks for 24px. A link's text is 15px tall, or 17px with the
+// padding every link has, so these add at least 7 or 9. That they do, and that
+// nothing moves, was measured in a browser.
+test('links that stand on their own have a hit area at least 24px tall', () => {
+  for (const link of ['.meta a', '.talks-api a', 'footer a']) {
+    assert.equal(declared(homeCss, link, 'position'), 'relative', `${link}: its hit area is placed against something else`);
+    assert.equal(declared(homeCss, `${link}::after`, 'content'), "''", `${link}: no hit area`);
+    assert.equal(declared(homeCss, `${link}::after`, 'position'), 'absolute', `${link}: the hit area takes up space`);
+    assert.equal(declared(homeCss, `${link}::after`, 'inset'), '-4px 0', `${link}: the hit area is too short`);
+  }
+  assert.equal(declared(homeCss, '.talk-body .talk-meta a', 'padding-top'), '9px', 'the links in a talk are too short to tap');
 });
 
 // The underline is what marks a link inside a sentence, so it is held to the
@@ -286,7 +301,12 @@ test('home.js leaves the rows in place and starts every one collapsed', async ()
   assert.equal(items.length, newestFirst.length, 'home.js changed how many talk rows the page has');
   items.forEach((item, index) => {
     assert.equal(item.querySelector('.tt')?.textContent, newestFirst[index].title, 'home.js reordered or rewrote the rows');
-    assert.equal(rowOf(item).disabled, false, 'home.js left the row disabled, so nothing can open it');
+    const row = rowOf(item);
+    assert.equal(row.tagName, 'BUTTON', 'home.js left the row a plain heading, so nothing can open it');
+    assert.equal((row as HTMLButtonElement).type, 'button');
+    assert.equal(row.parentElement?.tagName, 'H3', 'the button is not inside its heading');
+    assert.equal(item.querySelectorAll('.talk-row').length, 1, 'home.js added a button beside the row instead of replacing it');
+    assert.equal(item.querySelector('time')?.getAttribute('datetime'), newestFirst[index].date);
     assert.equal(rowOf(item).getAttribute('aria-expanded'), 'false');
     assert.equal(panelOf(item).inert, true, 'a collapsed panel is still reachable by keyboard and screen reader');
     assert.equal(item.classList.contains('open'), false);
@@ -338,12 +358,12 @@ test('opening one row closes the row that was open', async () => {
   assert.equal(rowOf(first).querySelector('.tg')?.textContent, '+');
 });
 
-test('without home.js the rows stay disabled and the panels stay reachable', async () => {
+test('without home.js the rows stay plain headings and the panels stay reachable', async () => {
   const page = await mount({ missing: ['/static/js/home.js'] });
   const items = itemsOf(page.document);
   assert.equal(items.length, newestFirst.length);
   for (const item of items) {
-    assert.equal(rowOf(item).disabled, true, 'a row nothing wired is an operable button');
+    assert.equal(item.querySelector('button'), null, 'a row nothing wired is a button');
     assert.equal(panelOf(item).hasAttribute('inert'), false);
   }
 });
@@ -356,11 +376,11 @@ const assertOpen = (item: HTMLElement, open: boolean) => {
   assert.equal(rowOf(item).getAttribute('aria-expanded'), String(open));
   assert.equal(panelOf(item).inert, !open);
   assert.equal(rowOf(item).querySelector('.tg')?.textContent, open ? '−' : '+');
-  assert.equal(rowOf(item).disabled, false);
+  assert.equal(rowOf(item).tagName, 'BUTTON');
 };
 
 test('a late home.js leaves the talks it finds laid open, open', async () => {
-  const page = await mount({ edit: (html) => html.replace('</head>', '<style>.talk-row:disabled .tg { visibility: hidden; }</style></head>') });
+  const page = await mount({ edit: (html) => html.replace('</head>', '<style>span.talk-row .tg { visibility: hidden; }</style></head>') });
   const items = itemsOf(page.document);
   for (const item of items) assertOpen(item, true);
   assert.equal(page.document.querySelectorAll('#talks-list iframe').length, 0, 'an embed was built without anyone asking for it');

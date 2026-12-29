@@ -80,14 +80,18 @@
     };
     const list = document.getElementById('talks-list');
     for (const [index, item] of list.querySelectorAll('.talk').entries()) {
-        const row = item.querySelector('.talk-row');
+        const plain = item.querySelector('.talk-row');
         const panel = item.querySelector('.talk-panel');
         const body = item.querySelector('.talk-body');
-        const toggle = row.querySelector('.tg');
+        const toggle = plain.querySelector('.tg');
+        const startsOpen = getComputedStyle(toggle).visibility === 'hidden' || panel.contains(document.activeElement);
+        const row = el('button', 'talk-row');
+        row.type = 'button';
+        row.append(...plain.childNodes);
+        plain.replaceWith(row);
         panel.id = `talk-panel-${index + 1}`;
         row.setAttribute('aria-controls', panel.id);
-        setOpen(item, getComputedStyle(toggle).visibility === 'hidden' || panel.contains(document.activeElement));
-        row.disabled = false;
+        setOpen(item, startsOpen);
         let loaded = false;
         row.addEventListener('click', () => {
             const open = !item.classList.contains('open');

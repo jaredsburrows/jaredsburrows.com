@@ -40,9 +40,9 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-/* Every inline link on the site. The padding makes the 13px ones at least 16px
-   tall to a pointer. In running text it moves nothing; where the link is a flex
-   item, as in .meta, it adds 2px to the box, so .meta aligns on the baseline. */
+/* Every inline link on the site. The padding moves nothing in running text;
+   where the link is a flex item, as in .meta, it adds 2px to the box, so .meta
+   aligns on the baseline. */
 .meta a,
 .talk-body .talk-meta a,
 .talks-api a,
@@ -52,6 +52,31 @@ footer a,
   color: var(--link);
   text-decoration: none;
   border-bottom: 1px solid var(--link-underline);
+}
+
+/* Links that stand on their own rather than in a paragraph, which is every one
+   but /api/'s. Each is 18px tall, and WCAG 2.5.8 asks for 24, so this adds an
+   invisible 4px above and below that a tap lands on. Absolute, so it takes no
+   space and the underline and focus ring stay where they are. */
+.meta a,
+.talks-api a,
+footer a {
+  position: relative;
+}
+
+.meta a::after,
+.talks-api a::after,
+footer a::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+/* The same, by padding: these links wrap on a phone, where an absolute box
+   leaves a gap between the lines and turns off the paragraph's text-wrap. The
+   padding is all above the text, because below it would move the underline. */
+.talk-body .talk-meta a {
+  padding-top: 9px;
 }
 
 .wrap {
@@ -209,13 +234,14 @@ h2 {
   border-bottom: 1px solid var(--border);
 }
 
-/* The heading is structure only; the button inside it is the whole row and sets
-   its own type. */
+/* The heading is structure only; the row inside it sets its own type. */
 .talk h3 {
   margin: 0;
   font: inherit;
 }
 
+/* A span in the markup, which home.js replaces with a button. Everything here
+   applies to both, so the swap moves nothing. */
 .talk-row {
   display: grid;
   grid-template-columns: 76px 1fr auto auto;
@@ -230,24 +256,21 @@ h2 {
   font: inherit;
   color: inherit;
   text-align: left;
-  cursor: pointer;
   transition: background 0.12s;
 }
 
-.talk-row:hover {
+/* Only the button looks like a control. The span is a row nothing can open yet,
+   or ever, when scripting is off or home.js did not load. */
+button.talk-row {
+  cursor: pointer;
+}
+
+button.talk-row:hover {
   background: var(--surface);
 }
 
-.talk-row:active {
+button.talk-row:active {
   background: var(--surface-2);
-}
-
-/* The markup ships every row disabled and home.js enables it, so this is a row
-   nothing can open: scripting is off, or home.js did not load. It must not look
-   like a control. Below :hover and :active, which weigh the same. */
-.talk-row:disabled {
-  cursor: default;
-  background: none;
 }
 
 .talks .dt {
@@ -290,16 +313,16 @@ h2 {
 }
 
 /* With scripting on and home.js missing, nothing would ever open a panel. The
-   rows are disabled until home.js runs, so rows still disabled after three
-   seconds mean it is not coming: lay every panel open and drop the glyph, as
-   the noscript stylesheet does. An animation, because it is the only clock CSS
-   has. Once home.js enables a row the selector stops matching; if it was only
+   rows are spans until home.js runs, so rows still spans after three seconds
+   mean it is not coming: lay every panel open and drop the glyph, as the
+   noscript stylesheet does. An animation, because it is the only clock CSS has.
+   Once home.js makes a row a button the selector stops matching; if it was only
    late, it reads the hidden glyph and keeps the panels open. */
-.talk:has(.talk-row:disabled) .talk-panel {
+.talk:has(span.talk-row) .talk-panel {
   animation: lay-open 0s 3s forwards;
 }
 
-.talk-row:disabled .tg {
+span.talk-row .tg {
   animation: drop-glyph 0s 3s forwards;
 }
 
