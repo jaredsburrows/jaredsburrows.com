@@ -1912,6 +1912,19 @@ if (!fs.existsSync(llmsPath)) {
   }
 }
 
+// --- The homepage tells a person that agents can ask for the talks, and sends
+// them to llms.txt for how. So both markdown documents have to name the MCP
+// server and the A2A agent, or that sentence leads nowhere.
+const AGENT_NOTE = '<p class="talks-api">These talks are also available as a <a href="api/">JSON API</a>. AI agents can ask for them over MCP or A2A; see <a href="llms.txt">llms.txt</a>.</p>';
+if (!withoutComments(indexHtml).includes(AGENT_NOTE)) bad(`index.html does not contain ${AGENT_NOTE}`);
+for (const [file, prefix] of [['index.md', ''], [LLMS_TXT, SITE_ORIGIN]]) {
+  for (const target of ['/mcp/server-card', '/.well-known/agent-card.json']) {
+    if (fs.existsSync(path.join(root, file)) && !read(file).includes(`](${prefix}${target})`)) {
+      bad(`${file} does not link ${prefix}${target} — the homepage says agents can use MCP and A2A, and this is where they look for how`);
+    }
+  }
+}
+
 // --- Links that open a new tab say so. The arrow says it to the eye; a screen
 // reader gets it from one hidden sentence every such link points at, which
 // leaves the link's own name alone.
@@ -2329,4 +2342,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing)');
+console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, agent note, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing)');

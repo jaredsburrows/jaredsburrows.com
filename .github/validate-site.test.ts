@@ -2143,6 +2143,21 @@ for (const target of ['https://jaredsburrows.com/api/', 'mailto:jaredsburrows@gm
     1, `llms.txt does not link ${target}`);
 }
 
+// --- The homepage's note for agents, and the two documents it relies on.
+const AGENT_NOTE = 'AI agents can ask for them over MCP or A2A; see <a href="llms.txt">llms.txt</a>.';
+assert.ok(originalIndexHtml.includes(AGENT_NOTE), 'fixture assumption broken: index.html has no note for agents');
+testFiles('a homepage without the note for agents fails the build',
+  { 'index.html': originalIndexHtml.replace(AGENT_NOTE, '') },
+  1, 'index.html does not contain <p class="talks-api">');
+for (const [name, text, prefix] of [['index.md', originalIndexMd, ''], ['llms.txt', originalLlmsTxt, 'https://jaredsburrows.com']] as const) {
+  for (const target of ['/mcp/server-card', '/.well-known/agent-card.json']) {
+    assert.ok(text.includes(`](${prefix}${target})`), `fixture assumption broken: ${name} no longer links ${prefix}${target}`);
+    testFiles(`${name} without a link to ${target} fails the build`,
+      { [name]: text.replaceAll(`](${prefix}${target})`, '](https://example.com/)') },
+      1, `${name} does not link ${prefix}${target}`);
+  }
+}
+
 // --- twitter:url and twitter:domain say what the canonical says, on both pages.
 for (const [page, html, url] of [['index.html', originalIndexHtml, 'https://jaredsburrows.com/'], ['api/index.html', originalApiHtml, 'https://jaredsburrows.com/api/']] as const) {
   for (const [name, value] of [['twitter:url', url], ['twitter:domain', 'jaredsburrows.com']]) {
