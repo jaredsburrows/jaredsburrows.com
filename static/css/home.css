@@ -54,10 +54,10 @@ footer a,
   border-bottom: 1px solid var(--link-underline);
 }
 
-/* Links that stand on their own rather than in a paragraph, which is every one
-   but /api/'s. Each is 18px tall, and WCAG 2.5.8 asks for 24, so this adds an
-   invisible 4px above and below that a tap lands on. Absolute, so it takes no
-   space and the underline and focus ring stay where they are. */
+/* Every inline link except those in /api/'s paragraphs. Each is 18px tall, and
+   WCAG 2.5.8 asks for 24, so this adds an invisible 4px above and below that a
+   tap lands on. Absolute, so it takes no space and the underline and focus ring
+   stay where they are. */
 .meta a,
 .talks-api a,
 footer a {
@@ -479,6 +479,13 @@ footer {
 
   .talk-body {
     margin-left: 0;
+  }
+
+  /* The text starts at the edge here, and this box clips: 4px of room on each
+     side for the focus ring, with the text left where it was. */
+  .talk-inner {
+    margin: 0 -4px;
+    padding: 0 4px;
   }
 
   /* Speaker Deck's title bar and buttons keep their size however small the

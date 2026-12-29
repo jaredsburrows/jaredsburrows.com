@@ -207,6 +207,13 @@ test('home.css lays the talks open when home.js never makes the rows buttons', (
   assert.equal(declared(homeCss, 'span.talk-row .tg', 'animation'), 'drop-glyph 0s 3s forwards');
 });
 
+test('on a phone the focus ring of a link in a talk is not cut off', () => {
+  // The ring reaches 4px out (2px wide, 2px off), and .talk-inner clips.
+  assert.equal(declared(homeCss, 'a:focus-visible', 'outline-offset'), '2px');
+  assert.equal(declared(homeCss, '.talk-inner', 'padding', NARROW), '0 4px');
+  assert.equal(declared(homeCss, '.talk-inner', 'margin', NARROW), '0 -4px', 'the text would move');
+});
+
 // WCAG 2.5.8 asks for 24px. A link's text is 15px tall, or 17px with the
 // padding every link has, so these add at least 7 or 9. That they do, and that
 // nothing moves, was measured in a browser.
