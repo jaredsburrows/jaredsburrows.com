@@ -45,7 +45,6 @@ button:focus-visible {
    aligns on the baseline. */
 .meta a,
 .talk-body .talk-meta a,
-.talks-api a,
 footer a,
 .api a {
   padding-top: 2px;
@@ -59,13 +58,11 @@ footer a,
    tap lands on. Absolute, so it takes no space and the underline and focus ring
    stay where they are. */
 .meta a,
-.talks-api a,
 footer a {
   position: relative;
 }
 
 .meta a::after,
-.talks-api a::after,
 footer a::after {
   content: '';
   position: absolute;
@@ -406,23 +403,6 @@ span.talk-row .tg {
   font-size: 13px;
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.85));
-}
-
-/* One note under the list, set like .meta and the footer. It is the only thing
-   on the page a person can click to reach /api/ or /llms.txt. Never inside a
-   row, so --text-4 only has to clear --bg. */
-.talks-api {
-  margin: 14px 0 0;
-  font-size: 13px;
-  /* Two lines on a wide screen, three on a phone. */
-  line-height: 1.45;
-  color: var(--text-4);
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-}
-
-/* "JSON API" split over two lines has no hit area around it: see ::after. */
-.talks-api a {
-  white-space: nowrap;
 }
 
 footer {

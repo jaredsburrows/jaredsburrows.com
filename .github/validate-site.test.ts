@@ -2171,12 +2171,7 @@ for (const target of ['https://jaredsburrows.com/api/', 'mailto:jaredsburrows@gm
     1, `llms.txt does not link ${target}`);
 }
 
-// --- The homepage's note for agents, and the two documents it relies on.
-const AGENT_NOTE = 'AI agents can ask for them over MCP or A2A; see <a href="llms.txt">llms.txt</a>.';
-assert.ok(originalIndexHtml.includes(AGENT_NOTE), 'fixture assumption broken: index.html has no note for agents');
-testFiles('a homepage without the note for agents fails the build',
-  { 'index.html': originalIndexHtml.replace(AGENT_NOTE, '') },
-  1, 'index.html does not contain <p class="talks-api">');
+// --- What the two markdown documents tell an agent it can use.
 for (const [name, text, prefix] of [['index.md', originalIndexMd, ''], ['llms.txt', originalLlmsTxt, 'https://jaredsburrows.com']] as const) {
   for (const target of ['/mcp/server-card', '/.well-known/agent-card.json']) {
     assert.ok(text.includes(`](${prefix}${target})`), `fixture assumption broken: ${name} no longer links ${prefix}${target}`);
