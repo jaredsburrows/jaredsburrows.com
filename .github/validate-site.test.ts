@@ -2034,6 +2034,7 @@ testFiles('a slide deck missing from the JSON-LD fails the build',
 
 // The decks' own pages, by id. The player address is only what the page embeds.
 for (const [id, page] of [
+  ['0ed2bc571973430abe73af6c1d82e7cf', 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gdg-san-francisco-meetup'],
   ['f87003a516e24a9fb11fcc119e535450', 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gradle-summit-2017'],
   ['4206b3835eb141ba84cb91cb95cef7f6', 'https://speakerdeck.com/jaredsburrows/make-your-build-great-again-droidconsf-2017'],
 ]) {
@@ -2042,6 +2043,23 @@ for (const [id, page] of [
     { 'index.html': originalIndexHtml.replace(`"url": "${page}"`, `"url": "https://speakerdeck.com/player/${id}"`) },
     1, [DECK_DRIFT, `"url": "${page}"`]);
 }
+// Two decks have one title, so their pages are easy to mix up.
+const GDG_PAGE = 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gdg-san-francisco-meetup';
+const SUMMIT_PAGE = 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gradle-summit-2017';
+testFiles('the pages of two decks with one title, swapped, fail the build',
+  { 'index.html': originalIndexHtml.replaceAll(GDG_PAGE, 'SWAP').replaceAll(SUMMIT_PAGE, GDG_PAGE).replaceAll('SWAP', SUMMIT_PAGE) },
+  1, DECK_DRIFT);
+
+// Two talks given from one deck are one node, in the newest talk's place.
+testFiles('a deck shown at two talks is one node in the JSON-LD', (() => {
+  const [gdg, summit] = ['0ed2bc571973430abe73af6c1d82e7cf', 'f87003a516e24a9fb11fcc119e535450'];
+  const summitNode = originalIndexHtml.match(/,\n {10}\{\n {12}"@type": "PresentationDigitalDocument",\n {12}"@id": "[^"]*#slides-f87003a5[\s\S]*?\n {10}\}/)?.[0] ?? '';
+  assert.ok(summitNode, 'fixture assumption broken: the Gradle Summit deck is not a JSON-LD node ten spaces deep');
+  return {
+    ...withTalkData(gdg, summit),
+    'index.html': originalIndexHtml.replace(summitNode, '').replaceAll(gdg, summit).replace(GDG_PAGE, SUMMIT_PAGE),
+  };
+})(), 0);
 const NEW_DECK = '0123456789abcdef0123456789abcdef';
 testFiles('a new slide deck with no page recorded fails the build and says where to add it',
   {

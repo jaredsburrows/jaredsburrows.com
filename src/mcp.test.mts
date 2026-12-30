@@ -26,7 +26,7 @@ type Payload = Record<string, any>;
 const TALKS = [
   { date: '2017-11-08', title: 'The Road to Single Dex', where: 'GDG SF Meetup',
     location: 'San Francisco, CA, USA', link: 'https://example.invalid/a',
-    speakerdeck: 'f87003a516e24a9fb11fcc119e535450', description: ['One.', 'Two.'] },
+    speakerdeck: '0ed2bc571973430abe73af6c1d82e7cf', description: ['One.', 'Two.'] },
   { date: '2017-11-05', title: 'Make Your Build Great Again', where: 'Droidcon',
     location: 'New York, NY, USA', link: 'https://example.invalid/b',
     speakerdeck: '4206b3835eb141ba84cb91cb95cef7f6', youtube: 'rvwAlbtbtmM',
@@ -139,6 +139,9 @@ test('get_talk distinguishes the two talks that share a title', async () => {
   const summit = await callTool('get_talk', { id: '2017-06-22-the-road-to-single-dex' }, stubAssets());
   assert.equal(detailed(sf).where, 'GDG SF Meetup');
   assert.equal(detailed(summit).where, 'Gradle Summit');
+  // Each was given from its own deck, under the same title.
+  assert.equal(detailed(sf).slides, 'https://speakerdeck.com/player/0ed2bc571973430abe73af6c1d82e7cf');
+  assert.equal(detailed(summit).slides, 'https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450');
 });
 
 test('get_talk with an unknown id is a tool error, not a protocol error', async () => {

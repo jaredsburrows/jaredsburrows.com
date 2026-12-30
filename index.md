@@ -37,7 +37,7 @@ Newest first. Slides for all of them are on
 
 GDG SF Meetup — San Francisco, CA, USA — 2017-11-08.
 [Event](https://web.archive.org/web/20230121093345/https://gdg.community.dev/events/details/google-gdg-san-francisco-presents-interns-say-hello-often-the-road-to-single-dex-lean-android-applications/)
-· [Slides](https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450)
+· [Slides](https://speakerdeck.com/player/0ed2bc571973430abe73af6c1d82e7cf)
 
 Lean Android applications with small APK sizes and low method counts are hard to come by nowadays as some of the most used libraries such as AppCompat and Play Services continue to grow in size. In an increasingly mobile first world, it is important to try and maintain a lean application in order to avoid loading extra DEX files, slowing down local development builds and increasing the size of the updates you ship to your customers.
 

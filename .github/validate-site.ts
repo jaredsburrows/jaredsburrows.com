@@ -994,12 +994,13 @@ if (!homepageEntities.some((node) => node?.['@type'] === 'Person' && node.altern
 // address is made from the deck's title there, so it cannot be worked out from
 // the id: a new deck needs a line here.
 const DECK_PAGES: Record<string, string> = {
+  '0ed2bc571973430abe73af6c1d82e7cf': 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gdg-san-francisco-meetup',
   f87003a516e24a9fb11fcc119e535450: 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gradle-summit-2017',
   '4206b3835eb141ba84cb91cb95cef7f6': 'https://speakerdeck.com/jaredsburrows/make-your-build-great-again-droidconsf-2017',
 };
 // The talks once more, as the documents they left behind: one node per slide
-// deck, so a deck shown at two conferences is one document, described by its
-// newest talk. Not Event: that markup is for events the public can still book,
+// deck, so a deck shown at two conferences would be one document, described by
+// its newest talk. Two decks can have one title: only the id tells them apart. Not Event: that markup is for events the public can still book,
 // each on a page of its own, and these are past. Dates and venues stay in the
 // page. There is no datePublished because no file here records when a deck was
 // uploaded; the date of the talk is not that.
