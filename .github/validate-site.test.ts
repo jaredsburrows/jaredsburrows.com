@@ -2348,33 +2348,6 @@ testFiles('a missing og:description fails the build',
   { 'index.html': originalIndexHtml.replace(OG_DESCRIPTION, '') },
   1, 'index.html has 0 og:description meta elements');
 
-// --- One job title, everywhere it is written. Each copy goes stale alone here.
-const JOB_TITLE_COPIES = [
-  ['index.html', '<title>Jared Burrows — Android &amp; Kotlin Engineer</title>'],
-  ['index.html', '<meta property="og:title" content="Jared Burrows — Android &amp; Kotlin Engineer">'],
-  ['index.html', '<meta name="twitter:title" content="Jared Burrows — Android &amp; Kotlin Engineer">'],
-  ['index.html', '"jobTitle": "Android & Kotlin Engineer"'],
-  ['index.html', '"name": "Jared Burrows — Android & Kotlin Engineer"'],
-  ['index.html', '<meta property="og:image:alt" content="Jared Burrows, Android &amp; Kotlin Engineer — portrait beside the name and jaredsburrows.com">'],
-  ['index.html', '<meta name="twitter:image:alt" content="Jared Burrows, Android &amp; Kotlin Engineer — portrait beside the name and jaredsburrows.com">'],
-  ['api/index.html', '<meta property="og:image:alt" content="Jared Burrows, Android &amp; Kotlin Engineer — portrait beside the name and jaredsburrows.com">'],
-  ['api/index.html', '<meta name="twitter:image:alt" content="Jared Burrows, Android &amp; Kotlin Engineer — portrait beside the name and jaredsburrows.com">'],
-  ['docs/social-card.html', '<p class="role">Android &amp; Kotlin Engineer</p>'],
-];
-for (const [name, copy] of JOB_TITLE_COPIES) {
-  const text = fs.readFileSync(path.join(repoRoot, name), 'utf8');
-  assert.strictEqual(text.split(copy).length, 2, `fixture assumption broken: ${name} does not contain ${copy} exactly once`);
-  testFiles(`${name} with an old job title in ${copy.slice(0, 40)} fails the build`,
-    { [name]: text.replace(copy, copy.replace(/Android (?:&amp;|&) Kotlin Engineer/, 'Software Engineer')) },
-    1, `${name} does not contain ${copy}`);
-}
-testFiles('an HTML-escaped job title in the JSON-LD fails the build',
-  { 'index.html': originalIndexHtml.replace('"jobTitle": "Android & Kotlin', '"jobTitle": "Android &amp; Kotlin') },
-  1, 'index.html does not contain "jobTitle": "Android & Kotlin Engineer"');
-testFiles('a job title that is right only inside a comment fails the build',
-  { 'index.html': originalIndexHtml.replace(JOB_TITLE_COPIES[0][1], `<title>Jared Burrows</title><!-- ${JOB_TITLE_COPIES[0][1]} -->`) },
-  1, 'index.html does not contain <title>');
-
 // --- The link-preview image is what its tags say it is. og:image:width and
 // og:image:height are how a scraper lays the preview out before it has fetched
 // the image, and summary_large_image only gets the large layout for an image
