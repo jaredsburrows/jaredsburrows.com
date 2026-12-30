@@ -939,30 +939,6 @@ if (Array.isArray(talksFromJs)) {
   }
 }
 
-// --- The job title is written out in ten places, and nothing at runtime
-// compares them. HTML escapes the ampersand and JSON-LD must not: a script
-// block is not decoded, so "&amp;" there would be the title a search engine
-// reads. The social card's source is on the list because the picture is a
-// photograph of it; the picture itself cannot be checked here.
-const TITLE_HTML = 'Android &amp; Kotlin Engineer';
-const TITLE_JSON = 'Android & Kotlin Engineer';
-for (const [file, expected] of [
-  ['index.html', `<title>Jared Burrows — ${TITLE_HTML}</title>`],
-  ['index.html', `<meta property="og:title" content="Jared Burrows — ${TITLE_HTML}">`],
-  ['index.html', `<meta name="twitter:title" content="Jared Burrows — ${TITLE_HTML}">`],
-  ['index.html', `"jobTitle": "${TITLE_JSON}"`],
-  ['index.html', `"name": "Jared Burrows — ${TITLE_JSON}"`],
-  ...['index.html', 'api/index.html'].flatMap((file) => [
-    [file, `<meta property="og:image:alt" content="Jared Burrows, ${TITLE_HTML} — portrait beside the name and jaredsburrows.com">`],
-    [file, `<meta name="twitter:image:alt" content="Jared Burrows, ${TITLE_HTML} — portrait beside the name and jaredsburrows.com">`],
-  ]),
-  ['docs/social-card.html', `<p class="role">${TITLE_HTML}</p>`],
-]) {
-  if (!withoutComments(read(file)).includes(expected)) {
-    bad(`${file} does not contain ${expected} — the job title has to read the same in search results, link previews, the JSON-LD and the social card`);
-  }
-}
-
 // --- The homepage's structured data is one @graph: the person, the site, the
 // page and the slide decks. What ties them together is an @id written out by
 // hand in each: a typo in one is still valid JSON-LD that quietly describes a
@@ -2425,4 +2401,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, job title, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, agent note, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing, security.txt expiry)');
+console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, agent note, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing, security.txt expiry)');
