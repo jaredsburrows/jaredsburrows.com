@@ -2207,6 +2207,9 @@ testFiles('an ampersand in a job is compared unescaped', {
   'index.html': originalIndexHtml.replace('Messages, Google Home, and Nest for Android.', 'Messages &amp; Nest.'),
   'index.md': originalIndexMd.replace('Messages, Google Home, and Nest for Android.', 'Messages & Nest.'),
 }, 0);
+testFiles('the experience list without its role fails the build',
+  { 'index.html': originalIndexHtml.replace('<ul role="list">', '<ul>') },
+  1, 'the list in <div class="jobs"> is not <ul role="list">');
 testFiles('a homepage without the experience section fails the build',
   { 'index.html': originalIndexHtml.replace('<div class="jobs">', '<div>') },
   1, 'index.html has no <div class="jobs"> with rows in it');

@@ -276,8 +276,10 @@
         <h2>Experience</h2>
         <!-- Newest first. Not links, so nothing here reacts to a pointer.
              index.md lists the same rows, and validate-site.ts holds it to
-             these. -->
-        <ul>
+             these. The role is not redundant: the grid rows have no list
+             marker, and without one Safari does not tell VoiceOver that this
+             is a list. -->
+        <ul role="list">
           <li>
             <span class="t">Adobe</span>
             <span class="role">Senior Software Engineer</span>

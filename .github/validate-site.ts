@@ -2028,6 +2028,8 @@ if (jobRows.length === 0) {
   bad('index.html has no <div class="jobs"> with rows in it — the experience section is missing, and index.md has nothing to be compared to');
 } else if (jobRows.length !== jobItems) {
   bad(`index.html: ${jobItems} items in <div class="jobs">, but only ${jobRows.length} can be read as a job — each is <li> holding <span class="t">, <span class="role">, <span class="yrs"> and <span class="d">, in that order, with plain text in each, or index.md cannot be compared to it`);
+} else if (!jobsHtml.includes('<ul role="list">')) {
+  bad('index.html: the list in <div class="jobs"> is not <ul role="list"> — its grid rows have no marker, so without the role Safari does not tell VoiceOver it is a list');
 } else if (fs.existsSync(twinPath)) {
   const list = jobRows.map(([company, role, years, work]) => `- ${company} — ${role}, ${years}. ${work}`).join('\n');
   if (!read(MARKDOWN_TWIN).includes(`\n## Experience\n\n${list}\n\n`)) {
