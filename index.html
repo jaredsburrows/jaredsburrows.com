@@ -107,7 +107,8 @@
          validate-site.ts fails if one is misspelled.
          Person: no worksFor or alumniOf. The bio names companies products were
          built FOR, not a current employer, and no school is recorded anywhere
-         in this repo; every field here has to be sourceable from the site.
+         in this repo; every field here has to be sourceable from the site,
+         except alternateName, his full name, which is written only here.
          WebSite: the site name, so search results can show "Jared Burrows"
          instead of the bare domain; it matches og:site_name below. Deliberately
          no potentialAction/SearchAction. Google deprecated the Sitelinks
@@ -117,7 +118,8 @@
          recorded nowhere on the page.
          PresentationDigitalDocument: the slide decks of the talks below. Do not
          edit those by hand: edit static/js/talks.ts, build, and paste what
-         validate-site.ts prints. -->
+         validate-site.ts prints. Each url is the deck's public page, not the
+         bare player the talks embed. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -126,6 +128,7 @@
             "@type": "Person",
             "@id": "https://jaredsburrows.com/#person",
             "name": "Jared Burrows",
+            "alternateName": "Jared Scott Burrows",
             "url": "https://jaredsburrows.com/",
             "image": "https://jaredsburrows.com/static/image/avatar-460.jpg",
             "jobTitle": "Android & Kotlin Engineer",
@@ -161,7 +164,7 @@
             "@id": "https://jaredsburrows.com/#slides-f87003a516e24a9fb11fcc119e535450",
             "name": "The Road to Single Dex",
             "abstract": "Lean Android applications with small APK sizes and low method counts are hard to come by nowadays as some of the most used libraries such as AppCompat and Play Services continue to grow in size. In an increasingly mobile first world, it is important to try and maintain a lean application in order to avoid loading extra DEX files, slowing down local development builds and increasing the size of the updates you ship to your customers. This talk is centered around how I was able to lower Yammer for Android’s method count down to a single DEX and will give several tips on how to help you lower the number of methods and overall APK size of your application.",
-            "url": "https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450",
+            "url": "https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gradle-summit-2017",
             "author": {
               "@id": "https://jaredsburrows.com/#person"
             }
@@ -171,7 +174,7 @@
             "@id": "https://jaredsburrows.com/#slides-4206b3835eb141ba84cb91cb95cef7f6",
             "name": "Make Your Build Great Again",
             "abstract": "Slow builds have been plaguing Android development since the very beginning, especially for large multi-dex projects. As libraries tend to grow in size and the more libraries an application consumes it will slow down the build, especially when an application goes over the multi-dex limit. Libraries aren't the only thing that can slow down the build, adding many Gradle plugins and repositories can increase the time it takes to configure the Gradle build. This talk will be centered around how I was able to decrease Yammer for Android's Gradle build times by optimizing our use of the Android Gradle plugin and the Gradle setup of our multi-project build and will give several tools and tips on how to help you profile and decrease your build times as well.",
-            "url": "https://speakerdeck.com/player/4206b3835eb141ba84cb91cb95cef7f6",
+            "url": "https://speakerdeck.com/jaredsburrows/make-your-build-great-again-droidconsf-2017",
             "author": {
               "@id": "https://jaredsburrows.com/#person"
             }

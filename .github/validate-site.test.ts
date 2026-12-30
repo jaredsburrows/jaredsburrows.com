@@ -2032,6 +2032,28 @@ testFiles('a slide deck missing from the JSON-LD fails the build',
   { 'index.html': originalIndexHtml.replace('"@type": "PresentationDigitalDocument"', '"@type": "CreativeWork"') },
   1, DECK_DRIFT);
 
+// The decks' own pages, by id. The player address is only what the page embeds.
+for (const [id, page] of [
+  ['f87003a516e24a9fb11fcc119e535450', 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gradle-summit-2017'],
+  ['4206b3835eb141ba84cb91cb95cef7f6', 'https://speakerdeck.com/jaredsburrows/make-your-build-great-again-droidconsf-2017'],
+]) {
+  assert.ok(originalIndexHtml.includes(`"url": "${page}"`), `fixture assumption broken: the JSON-LD does not give ${page}`);
+  testFiles(`the player address of ${id} in the JSON-LD fails the build`,
+    { 'index.html': originalIndexHtml.replace(`"url": "${page}"`, `"url": "https://speakerdeck.com/player/${id}"`) },
+    1, [DECK_DRIFT, `"url": "${page}"`]);
+}
+const NEW_DECK = '0123456789abcdef0123456789abcdef';
+testFiles('a new slide deck with no page recorded fails the build and says where to add it',
+  {
+    ...withTalkData('4206b3835eb141ba84cb91cb95cef7f6', NEW_DECK),
+    'index.html': originalIndexHtml.replaceAll('4206b3835eb141ba84cb91cb95cef7f6', NEW_DECK),
+  },
+  1, `DECK_PAGES has no page for the slide deck ${NEW_DECK} of "Make Your Build Great Again"`, DECK_DRIFT);
+
+testFiles('a Person without the full name fails the build',
+  { 'index.html': originalIndexHtml.replace('            "alternateName": "Jared Scott Burrows",\n', '') },
+  1, 'index.html JSON-LD has no Person whose alternateName is "Jared Scott Burrows"');
+
 testFiles('an abstract edited in index.md alone fails the build and prints the entries to paste',
   { 'index.md': originalIndexMd.replace('Slow builds have been plaguing', 'Fast builds have been plaguing') },
   1, ['index.md: the talks are not what static/js/talks.js renders to', 'Slow builds have been plaguing']);
