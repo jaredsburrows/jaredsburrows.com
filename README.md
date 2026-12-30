@@ -197,10 +197,13 @@ The homepage carries one JSON-LD block with one `@graph`: the `Person`, the
 for each slide deck in `talks.ts` (two talks share a deck, so three talks make
 two nodes). They refer to each other by `@id`
 (`https://jaredsburrows.com/#person` and `/#website`), and CI fails if a
-reference is misspelled or a deck differs from `talks.ts`. Put only facts the
-site itself states in there. The talks are not `Event`s, which are for events
-people can still book, and the recordings are left out: a `VideoObject` needs an
-upload date, and none is recorded here.
+reference is misspelled or a deck differs from `talks.ts`. A deck's `url` is its
+public Speaker Deck page, which the id does not give away, so add a new deck's
+page to `DECK_PAGES` in `.github/validate-site.ts`. Put only facts the site
+itself states in there; the full name in `alternateName` is the one exception.
+The talks are not `Event`s, which are for events people can still book, and the
+recordings are left out: a `VideoObject` needs an upload date, and none is
+recorded here.
 
 ### MCP server
 

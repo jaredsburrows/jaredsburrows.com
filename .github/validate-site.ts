@@ -959,6 +959,20 @@ for (const [type, member, expected] of [
     bad(`index.html JSON-LD has no ${type} whose ${member} is ${JSON.stringify(expected)} — the Person, WebSite, ProfilePage and slide decks are linked by @id inside one @graph, and a missing or misspelled one leaves them describing unrelated things`);
   }
 }
+// The full name, for a search that uses it. It is in no visible text, so this is
+// the only thing that would notice it go.
+const FULL_NAME = 'Jared Scott Burrows';
+if (!homepageEntities.some((node) => node?.['@type'] === 'Person' && node.alternateName === FULL_NAME)) {
+  bad(`index.html JSON-LD has no Person whose alternateName is ${JSON.stringify(FULL_NAME)}`);
+}
+// Each deck's public page on Speaker Deck, by the id talks.ts records. The page
+// is what a search result should open; /player/ is the bare embed. A page's
+// address is made from the deck's title there, so it cannot be worked out from
+// the id: a new deck needs a line here.
+const DECK_PAGES: Record<string, string> = {
+  f87003a516e24a9fb11fcc119e535450: 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gradle-summit-2017',
+  '4206b3835eb141ba84cb91cb95cef7f6': 'https://speakerdeck.com/jaredsburrows/make-your-build-great-again-droidconsf-2017',
+};
 // The talks once more, as the documents they left behind: one node per slide
 // deck, so a deck shown at two conferences is one document, described by its
 // newest talk. Not Event: that markup is for events the public can still book,
@@ -975,13 +989,18 @@ const slideDecks = (talks: Talk[]) => {
     '@id': `${SITE_ORIGIN}/#slides-${id}`,
     name: talk.title,
     ...(talk.description ? { abstract: talk.description.join(' ') } : {}),
-    url: `https://speakerdeck.com/player/${id}`,
+    url: DECK_PAGES[id],
     author: { '@id': PERSON_ID },
   }));
 };
 if (Array.isArray(talksFromJs)) {
   const decks = slideDecks(talksFromJs);
-  if (!isDeepStrictEqual(homepageEntities.filter((node) => node?.['@type'] === 'PresentationDigitalDocument'), decks)) {
+  const unlisted = talksFromJs.filter((talk) => talk.speakerdeck && !DECK_PAGES[talk.speakerdeck]);
+  for (const talk of unlisted) {
+    bad(`.github/validate-site.ts: DECK_PAGES has no page for the slide deck ${talk.speakerdeck} of ${JSON.stringify(talk.title)} — add its public https://speakerdeck.com/jaredsburrows/... address there, then run this again for the JSON-LD to paste`);
+  }
+  // Without every page there is no right block to print.
+  if (unlisted.length === 0 && !isDeepStrictEqual(homepageEntities.filter((node) => node?.['@type'] === 'PresentationDigitalDocument'), decks)) {
     const block = decks.map((deck) => JSON.stringify(deck, null, 2).split('\n').map((line) => `          ${line}`).join('\n')).join(',\n');
     bad(`index.html: the slide decks in the JSON-LD @graph are not what static/js/talks.js renders to — a search engine would be told about different talks from the ones on the page. Replace the PresentationDigitalDocument nodes with exactly this:\n${block}`);
   }
