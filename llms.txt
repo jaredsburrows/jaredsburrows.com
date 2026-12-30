@@ -8,17 +8,17 @@ by millions. In open source, I maintain a Gradle plugin, an Android app, and a
 cross-platform template in Kotlin Multiplatform. I've spoken at Droidcon and
 Gradle Summit.
 
-A personal site: one page of bio, open-source projects and conference talks,
-plus a machine-readable twin of each. Everything below is anonymous: files are
-read with GET, and `/mcp` and `/a2a` take POST. This origin has no
-authentication, no user data and no write surface.
+A personal site: one page of bio, experience, open-source projects and
+conference talks, plus a machine-readable twin of each. Everything below is
+anonymous: files are read with GET, and `/mcp` and `/a2a` take POST. This origin
+has no authentication, no user data and no write surface.
 
 ## Site
 
 - [Homepage in Markdown](https://jaredsburrows.com/index.md): the whole page as
-  markdown — the summary above, where else I publish, the projects below, and
-  every talk with its abstract, slides and video. The site root serves these same
-  bytes to a request whose `Accept` names `text/markdown`.
+  markdown — the summary above, where else I publish, where I have worked, the
+  projects below, and every talk with its abstract, slides and video. The site
+  root serves these same bytes to a request whose `Accept` names `text/markdown`.
 - [Talks dataset](https://jaredsburrows.com/api/talks.json): the talks as JSON,
   newest first, each with its date, title, venue, location, event link, abstract
   and — where they exist — Speaker Deck and YouTube ids.

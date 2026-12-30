@@ -21,6 +21,16 @@ Gradle Summit.
 - [Stack Overflow](https://stackoverflow.com/users/950427/jared-burrows) —
   where I answer Android questions.
 
+## Experience
+
+- Adobe — Senior Software Engineer, 2025–present. Adobe Premiere for Android.
+- NBCUniversal — Android Consultant, 2025. NBCUniversal's Android app, including America's Got Talent voting.
+- Nike — Android Consultant, 2024. A cross-platform analytics SDK for the Nike and SNKRS apps.
+- Google — Senior Software Engineer, 2018–2023. Messages, Google Home, and Nest for Android.
+- Microsoft — Software Engineer II, 2016–2018. Yammer for Android, now Viva Engage.
+- Yahoo — Software Engineer, 2015–2016. Flurry's analytics and ads SDK for Android.
+- Northrop Grumman — Software Engineer, 2012–2015. Android training apps and simulation software.
+
 ## Open source
 
 - [gradle-license-plugin](https://github.com/jaredsburrows/gradle-license-plugin) — Gradle plugin that generates an HTML license report for your project.

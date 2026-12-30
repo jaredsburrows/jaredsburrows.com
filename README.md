@@ -183,6 +183,12 @@ type="text/markdown">` in the head points at it, and `_headers` sends
 `Link: <https://jaredsburrows.com/>; rel="canonical"` with it, so a search
 engine files the copy under the page.
 
+### Experience list
+
+The jobs are rows in `index.html` and lines in `index.md`. Edit the rows, then
+run `node .github/validate-site.ts`: it prints the lines to paste into
+`index.md`.
+
 ### Open source list
 
 The projects are rows in `index.html` and lines in `index.md` and `llms.txt`.

@@ -105,10 +105,10 @@
     <!-- Schema Meta Data - https://Schema.org/ -->
     <!-- One block, one @graph: the @id values tie the nodes together, and
          validate-site.ts fails if one is misspelled.
-         Person: no worksFor or alumniOf. The bio names companies products were
-         built FOR, not a current employer, and no school is recorded anywhere
-         in this repo; every field here has to be sourceable from the site,
-         except alternateName, the full name, which is written only here.
+         Person: no worksFor or alumniOf. The Experience list on the page has the
+         employers, with their years, and no school is recorded anywhere in this
+         repo; every field here has to be sourceable from the site, except
+         alternateName, the full name, which is written only here.
          WebSite: the site name, so search results can show "Jared Burrows"
          instead of the bare domain; it matches og:site_name below. Deliberately
          no potentialAction/SearchAction. Google deprecated the Sitelinks
@@ -272,6 +272,56 @@
           <span class="ar" aria-hidden="true">↗</span>
         </a>
       </nav>
+      <div class="jobs">
+        <h2>Experience</h2>
+        <!-- Newest first. Not links, so nothing here reacts to a pointer.
+             index.md lists the same rows, and validate-site.ts holds it to
+             these. -->
+        <ul>
+          <li>
+            <span class="t">Adobe</span>
+            <span class="role">Senior Software Engineer</span>
+            <span class="yrs">2025–present</span>
+            <span class="d">Adobe Premiere for Android.</span>
+          </li>
+          <li>
+            <span class="t">NBCUniversal</span>
+            <span class="role">Android Consultant</span>
+            <span class="yrs">2025</span>
+            <span class="d">NBCUniversal's Android app, including America's Got Talent voting.</span>
+          </li>
+          <li>
+            <span class="t">Nike</span>
+            <span class="role">Android Consultant</span>
+            <span class="yrs">2024</span>
+            <span class="d">A cross-platform analytics SDK for the Nike and SNKRS apps.</span>
+          </li>
+          <li>
+            <span class="t">Google</span>
+            <span class="role">Senior Software Engineer</span>
+            <span class="yrs">2018–2023</span>
+            <span class="d">Messages, Google Home, and Nest for Android.</span>
+          </li>
+          <li>
+            <span class="t">Microsoft</span>
+            <span class="role">Software Engineer II</span>
+            <span class="yrs">2016–2018</span>
+            <span class="d">Yammer for Android, now Viva Engage.</span>
+          </li>
+          <li>
+            <span class="t">Yahoo</span>
+            <span class="role">Software Engineer</span>
+            <span class="yrs">2015–2016</span>
+            <span class="d">Flurry's analytics and ads SDK for Android.</span>
+          </li>
+          <li>
+            <span class="t">Northrop Grumman</span>
+            <span class="role">Software Engineer</span>
+            <span class="yrs">2012–2015</span>
+            <span class="d">Android training apps and simulation software.</span>
+          </li>
+        </ul>
+      </div>
       <div class="projects">
         <h2 id="open-source">Open source</h2>
         <!-- One line each, from the repository's own description. No star counts:
