@@ -194,8 +194,8 @@ leave star counts out.
 
 The homepage carries one JSON-LD block with one `@graph`: the `Person`, the
 `WebSite`, a `ProfilePage` about the person, and a `PresentationDigitalDocument`
-for each slide deck in `talks.ts` (two talks share a deck, so three talks make
-two nodes). They refer to each other by `@id`
+for each slide deck in `talks.ts` (two decks share a title, so tell them apart by
+id). They refer to each other by `@id`
 (`https://jaredsburrows.com/#person` and `/#website`), and CI fails if a
 reference is misspelled or a deck differs from `talks.ts`. A deck's `url` is its
 public Speaker Deck page, which the id does not give away, so add a new deck's
