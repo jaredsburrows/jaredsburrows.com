@@ -6,7 +6,7 @@
       "type": "skill-md",
       "description": "Look up the conference talks Jared Burrows has given, with their dates, venues, abstracts, slides and video, from jaredsburrows.com. Use when asked which talks he has given, or for the slides, recording or abstract of one of them.",
       "url": "/.well-known/agent-skills/jaredsburrows-talks/SKILL.md",
-      "digest": "sha256:97abdf2e636ccc898f9a1f090c8315aca3ac96d29b2a3ba6025fc79cdbe02ac6"
+      "digest": "sha256:c00a6b5816bbdf8dde705c1f52978bd6ecd023c9f8e4b35985c111f91c99ffc8"
     }
   ]
 }

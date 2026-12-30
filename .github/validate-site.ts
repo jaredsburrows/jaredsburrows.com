@@ -1991,6 +1991,28 @@ if (projectRows.length === 0) {
   }
 }
 
+// --- The experience list, held the same way: the rows on the homepage are the
+// copy a human edits, and index.md repeats them, one line per job.
+const jobsPage = withoutComments(indexHtml);
+const jobsStart = jobsPage.indexOf('<div class="jobs">');
+const jobsHtml = jobsStart === -1 ? '' : jobsPage.slice(jobsStart, jobsPage.indexOf('</ul>', jobsStart));
+const jobRows = [...jobsHtml
+  .matchAll(/<li>\s*<span class="t">([^<]+)<\/span>\s*<span class="role">([^<]+)<\/span>\s*<span class="yrs">([^<]+)<\/span>\s*<span class="d">([^<]+)<\/span>\s*<\/li>/g)]
+  .map(([, ...cells]) => cells.map(unescapeText));
+const jobItems = startTags(jobsHtml).filter((tag) => /^<li\b/i.test(tag)).length;
+if (jobRows.length === 0) {
+  bad('index.html has no <div class="jobs"> with rows in it — the experience section is missing, and index.md has nothing to be compared to');
+} else if (jobRows.length !== jobItems) {
+  bad(`index.html: ${jobItems} items in <div class="jobs">, but only ${jobRows.length} can be read as a job — each is <li> holding <span class="t">, <span class="role">, <span class="yrs"> and <span class="d">, in that order, with plain text in each, or index.md cannot be compared to it`);
+} else if (!jobsHtml.includes('<ul role="list">')) {
+  bad('index.html: the list in <div class="jobs"> is not <ul role="list"> — its grid rows have no marker, so without the role Safari does not tell VoiceOver it is a list');
+} else if (fs.existsSync(twinPath)) {
+  const list = jobRows.map(([company, role, years, work]) => `- ${company} — ${role}, ${years}. ${work}`).join('\n');
+  if (!read(MARKDOWN_TWIN).includes(`\n## Experience\n\n${list}\n\n`)) {
+    bad(`${MARKDOWN_TWIN}: the "## Experience" section is not what index.html lists — an agent would be told about different jobs from the ones on the page. It should be exactly this:\n## Experience\n\n${list}`);
+  }
+}
+
 // --- One spelling per profile. LinkedIn was linked at linkedin.com on the page
 // and at www.linkedin.com in the JSON-LD, and burrowsapps.com the other way
 // around: to a crawler matching sameAs against the links, two profiles. The
@@ -2399,4 +2421,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, one URL per profile, llms.txt index, agent links, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing, security.txt expiry)');
+console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, experience list, one URL per profile, llms.txt index, agent links, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing, security.txt expiry)');

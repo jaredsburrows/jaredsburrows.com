@@ -170,13 +170,15 @@ nav a:active {
   background: var(--surface-2);
 }
 
-nav .t {
+nav .t,
+.jobs .t {
   font-size: 15px;
   font-weight: 600;
   color: var(--text);
 }
 
-nav .d {
+nav .d,
+.jobs .d {
   font-size: 14px;
   /* Wraps to its own full-width row under 560px; normal (~1.15) is too tight
      for the two descriptions that run to a second line on a 375px screen. */
@@ -185,7 +187,8 @@ nav .d {
   text-wrap: pretty;
 }
 
-nav .ar {
+nav .ar,
+.jobs .yrs {
   font-size: 13px;
   color: var(--faint);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
@@ -212,7 +215,34 @@ nav .ar {
   grid-column: 2;
 }
 
+/* A nav row that is not a link: the same columns and rhythm, no hover. The
+   years take the arrow's place, and the work goes under the role. */
+.jobs ul {
+  margin: 0;
+  padding: 0;
+}
+
+.jobs li {
+  display: grid;
+  grid-template-columns: 150px 1fr auto;
+  gap: 6px 16px;
+  align-items: baseline;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.jobs .role {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.jobs .d {
+  grid-column: 2 / -1;
+}
+
 .talks,
+.jobs,
 .projects {
   display: flex;
   flex-direction: column;
@@ -444,6 +474,20 @@ footer {
   }
 
   nav .ar {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .jobs li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .jobs .role,
+  .jobs .d {
+    grid-column: 1 / -1;
+  }
+
+  .jobs .yrs {
     grid-row: 1;
     grid-column: 2;
   }

@@ -2169,6 +2169,51 @@ testFiles('a homepage without the open-source section fails the build',
   { 'index.html': originalIndexHtml.replace('<div class="projects">', '<div>') },
   1, 'index.html has no <div class="projects"> with rows in it');
 
+// --- The experience list is written twice: rows on the page, lines in index.md.
+const JOB_DRIFT = 'index.md: the "## Experience" section is not what index.html lists';
+const JOB_LINE = '- Nike — Android Consultant, 2024. A cross-platform analytics SDK for the Nike and SNKRS apps.';
+const JOBS_END = '        </ul>\n      </div>\n      <div class="projects">';
+assert.ok(originalIndexMd.includes(`${JOB_LINE}\n`), 'fixture assumption broken: index.md no longer lists the Nike job that way');
+assert.ok(originalIndexHtml.includes(JOBS_END), 'fixture assumption broken: the experience list no longer ends right before the open-source list');
+for (const [cell, from, to] of [
+  ['company', '<span class="t">Nike</span>', '<span class="t">Nike, Inc.</span>'],
+  ['role', '<span class="role">Software Engineer II</span>', '<span class="role">Software Engineer</span>'],
+  ['years', '<span class="yrs">2024</span>', '<span class="yrs">2023</span>'],
+  ['work', '<span class="d">A cross-platform analytics SDK for', '<span class="d">An analytics SDK for'],
+] as const) {
+  assert.ok(originalIndexHtml.includes(from), `fixture assumption broken: index.html no longer contains ${from}`);
+  testFiles(`a job's ${cell} changed in index.html alone fails the build`,
+    { 'index.html': originalIndexHtml.replace(from, to) },
+    1, JOB_DRIFT);
+}
+testFiles('a job missing from index.md fails the build and prints the lines to paste',
+  { 'index.md': originalIndexMd.replace(`${JOB_LINE}\n`, '') },
+  1, [JOB_DRIFT, JOB_LINE]);
+testFiles('a job only index.md lists fails the build',
+  { 'index.md': originalIndexMd.replace(JOB_LINE, `${JOB_LINE}\n- Example — Intern, 2011. Retired.`) },
+  1, JOB_DRIFT);
+testFiles('jobs in another order in index.md fail the build',
+  { 'index.md': originalIndexMd.replace(`${JOB_LINE}\n`, '').replace('- Adobe — ', `${JOB_LINE}\n- Adobe — `) },
+  1, JOB_DRIFT);
+for (const [what, item] of [
+  ['a link', '<li><span class="t"><a href="/">X</a></span><span class="role">R</span><span class="yrs">2011</span><span class="d">W.</span></li>'],
+  ['no years', '<li><span class="t">X</span><span class="role">R</span><span class="d">W.</span></li>'],
+]) {
+  testFiles(`a job the check cannot read fails the build: ${what}`,
+    { 'index.html': originalIndexHtml.replace(JOBS_END, () => `          ${item}\n${JOBS_END}`) },
+    1, '8 items in <div class="jobs">, but only 7 can be read');
+}
+testFiles('an ampersand in a job is compared unescaped', {
+  'index.html': originalIndexHtml.replace('Messages, Google Home, and Nest for Android.', 'Messages &amp; Nest.'),
+  'index.md': originalIndexMd.replace('Messages, Google Home, and Nest for Android.', 'Messages & Nest.'),
+}, 0);
+testFiles('the experience list without its role fails the build',
+  { 'index.html': originalIndexHtml.replace('<ul role="list">', '<ul>') },
+  1, 'the list in <div class="jobs"> is not <ul role="list">');
+testFiles('a homepage without the experience section fails the build',
+  { 'index.html': originalIndexHtml.replace('<div class="jobs">', '<div>') },
+  1, 'index.html has no <div class="jobs"> with rows in it');
+
 // --- One spelling per profile, and what the llms.txt index has to reach.
 const LINKEDIN = 'https://www.linkedin.com/in/jaredsburrows';
 for (const [name, text] of [['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
