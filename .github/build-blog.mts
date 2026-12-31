@@ -221,11 +221,27 @@ ${foot}        <a href="/blog/feed.xml">Atom feed</a>
 `;
 };
 
-const postPage = ({ url, title, description, date, updated, html }: Post): string => {
-  const person = { '@type': 'Person', '@id': `${SITE}/#person`, name: 'Jared Burrows', url: `${SITE}/` };
+const PERSON = { '@type': 'Person', '@id': `${SITE}/#person`, name: 'Jared Burrows', url: `${SITE}/` };
+// The homepage's WebSite.hasPart names the blog the same way.
+const BLOG_NODE = { '@type': 'Blog', '@id': `${BLOG}#blog`, name: 'Blog', url: BLOG };
+
+/** The page's one JSON-LD block: these nodes, and the path to the page. */
+const jsonLd = (nodes: object[], ...trail: { name: string, url: string }[]): string => {
+  const breadcrumbs = {
+    '@type': 'BreadcrumbList',
+    itemListElement: [PERSON, ...trail].map(({ name, url }, index) => ({ '@type': 'ListItem', position: index + 1, name, item: url })),
+  };
   // < and > as JSON escapes, so that no text can end the script element.
-  const jsonLd = JSON.stringify({
-    '@context': 'https://schema.org',
+  const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': [...nodes, breadcrumbs] }, null, 2)
+    .replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+  return `    <script type="application/ld+json">
+${json}
+    </script>
+`;
+};
+
+const postPage = ({ url, title, description, date, updated, html }: Post): string => {
+  const posting = {
     '@type': 'BlogPosting',
     '@id': `${url}#post`,
     headline: title,
@@ -234,9 +250,10 @@ const postPage = ({ url, title, description, date, updated, html }: Post): strin
     mainEntityOfPage: url,
     datePublished: noon(date),
     dateModified: noon(updated),
-    author: person,
-    publisher: { '@id': person['@id'] },
-  }, null, 2).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+    author: PERSON,
+    publisher: { '@id': PERSON['@id'] },
+    isPartOf: BLOG_NODE,
+  };
   const updatedLine = updated === date ? '' : `
               <span class="dot">·</span>
               <span>updated ${timeElement(updated)}</span>`;
@@ -250,10 +267,7 @@ const postPage = ({ url, title, description, date, updated, html }: Post): strin
     type: 'article',
     head: `    <meta property="article:published_time" content="${noon(date)}">
     <meta property="article:modified_time" content="${noon(updated)}">
-    <script type="application/ld+json">
-${jsonLd}
-    </script>
-`,
+${jsonLd([posting], BLOG_NODE, { name: title, url })}`,
     trail: `
         <span class="dot">·</span>
         <a href="/blog/">Blog</a>`,
@@ -277,6 +291,14 @@ const indexPage = (posts: Post[]): string => page({
   description: BLOG_DESCRIPTION,
   url: BLOG,
   type: 'website',
+  head: jsonLd([{
+    ...BLOG_NODE,
+    author: PERSON,
+    publisher: { '@id': PERSON['@id'] },
+    blogPost: posts.map(({ url, title, date }) => ({
+      '@type': 'BlogPosting', '@id': `${url}#post`, headline: title, url, datePublished: noon(date), author: { '@id': PERSON['@id'] },
+    })),
+  }], BLOG_NODE),
   main: `        <h1>Blog</h1>
         <div class="projects">
           <nav aria-label="Posts">
