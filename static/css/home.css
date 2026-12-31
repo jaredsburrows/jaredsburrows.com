@@ -46,17 +46,18 @@ button:focus-visible {
 .meta a,
 .talk-body .talk-meta a,
 footer a,
-.api a {
+.api a,
+.post a {
   padding-top: 2px;
   color: var(--link);
   text-decoration: none;
   border-bottom: 1px solid var(--link-underline);
 }
 
-/* Every inline link except those in /api/'s paragraphs. Each is 18px tall, and
-   WCAG 2.5.8 asks for 24, so this adds an invisible 4px above and below that a
-   tap lands on. Absolute, so it takes no space and the underline and focus ring
-   stay where they are. */
+/* Every inline link except those in the paragraphs of /api/ and of a blog post.
+   Each is 18px tall, and WCAG 2.5.8 asks for 24, so this adds an invisible 4px
+   above and below that a tap lands on. Absolute, so it takes no space and the
+   underline and focus ring stay where they are. */
 .meta a,
 footer a {
   position: relative;

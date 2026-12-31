@@ -54,6 +54,7 @@ const crypto: typeof import('crypto') = require('crypto');
 const fs: typeof import('fs') = require('fs');
 const path: typeof import('path') = require('path');
 const { isDeepStrictEqual }: typeof import('util') = require('util');
+const { imageSize }: typeof import('./image-size.mts') = require('./image-size.mts');
 
 const root = path.resolve(process.argv[2] ?? path.join(__dirname, '..'));
 /** @param name Site-relative path, e.g. 'static/js/home.js'. */
@@ -79,6 +80,12 @@ const headers = read('_headers');
 const redirects = read('_redirects');
 const robotsTxt = read('robots.txt');
 const homeJs = read('static/js/home.js');
+// The blog, as build-blog.mts wrote it: none until posts/ has one. Each page is
+// served at its path without .html, and index.html at /blog/.
+const blogPages = (fs.existsSync(path.join(root, 'blog')) ? fs.readdirSync(path.join(root, 'blog')) : [])
+  .filter((name) => name.endsWith('.html'))
+  .map((name): [file: string, html: string, pathname: string] =>
+    [`blog/${name}`, read(`blog/${name}`), `/blog/${name.replace(/(?:^index)?\.html$/, '')}`]);
 
 // --- CSP parity: _headers is production, the meta tag is the GH Pages mirror.
 // frame-ancestors is header-only by spec, so it may exist only in _headers.
@@ -316,11 +323,10 @@ const checkLocal = (source: string, reference: string, base = '/'): string | und
     bad(`${source} references ${reference}, ${resolved.problem}`);
     return;
   }
-  if (!fs.existsSync(resolved.target)) {
-    bad(`${source} references missing file ${reference}`);
-    return;
-  }
-  return resolved.target;
+  // A page is served without its .html, which is how a link to a post is written.
+  const target = [resolved.target, `${resolved.target}.html`].find((file) => fs.existsSync(file));
+  if (target === undefined) bad(`${source} references missing file ${reference}`);
+  return target;
 };
 // An absolute URL back to this origin names a file in this tree just as surely
 // as a relative path does. og:image and twitter:image have to be absolute for
@@ -432,6 +438,7 @@ for (const [file, markup] of [
   ['index.html', indexHtml],
   ['404.html', notFoundHtml],
   ['api/index.html', apiHtml],
+  ...blogPages,
   ['sitemap.xml', sitemapXml],
 ]) {
   const { text, unterminated } = scanComments(markup);
@@ -486,7 +493,7 @@ const CODE_SOURCES = {
   script: ["'self'", 'https://static.cloudflareinsights.com', 'https://*.googletagmanager.com'],
   style: ["'self'"],
 };
-const HTML_PAGES = [['index.html', indexHtml], ['404.html', notFoundHtml], ['api/index.html', apiHtml]];
+const HTML_PAGES = [['index.html', indexHtml], ['404.html', notFoundHtml], ['api/index.html', apiHtml], ...blogPages];
 for (const name of ['script', 'style'] as const) {
   const directive = `${name}-src`;
   const sources = headerCsp.get(directive) ?? [];
@@ -532,6 +539,7 @@ for (const [file, html, base] of [
   ['index.html', indexHtml, '/'],
   ['404.html', notFoundHtml, '/'],
   ['api/index.html', apiHtml, '/api/'],
+  ...blogPages,
 ]) {
   // content="" is prose far more often than a reference — the description, the
   // viewport, the CSP mirror — so only its same-origin absolute URLs count.
@@ -540,6 +548,25 @@ for (const [file, html, base] of [
     const reference = sameOriginPath(value) ?? (attribute === 'content' ? undefined : value);
     if (reference === undefined || /^(https?:|mailto:|#|data:)/.test(reference) || reference === '/') continue;
     checkLocal(file, reference, base);
+  }
+}
+// A link inside one page names an element on it. Only the blog has any, and
+// rewording a heading there changes its id.
+for (const [file, html] of blogPages) {
+  const tags = startTags(html);
+  const ids = tags.map((tag) => attributeOf(tag, 'id'));
+  for (const tag of tags) {
+    const href = attributeOf(tag, 'href');
+    if (!href?.startsWith('#')) continue;
+    let id = href.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // A stray percent sign: a browser looks for the id as written.
+    }
+    if (!ids.includes(id)) {
+      bad(`${file} links to ${href}, and nothing on the page has that id`);
+    }
   }
 }
 // A relative reference on 404.html resolves against whatever URL was missing:
@@ -576,10 +603,13 @@ for (const [, reference] of headers.matchAll(/Link:\s*<([^>]+)>/g)) {
 //
 // Comments come off first: index.html documents its head in HTML comments, and
 // a tag quoted in one is prose about markup, not markup.
-const INDEXABLE_PAGES: Array<[file: string, html: string, pathname: string]> = [
+const ROUTED_PAGES: Array<[file: string, html: string, pathname: string]> = [
   ['index.html', indexHtml, '/'],
   ['api/index.html', apiHtml, '/api/'],
 ];
+// The blog is indexed too, but no request for it runs the Worker, so the nonce
+// check at the end of this file reads ROUTED_PAGES alone.
+const INDEXABLE_PAGES = [...ROUTED_PAGES, ...blogPages];
 const sitemapLocs = [...withoutComments(sitemapXml).matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) => loc.trim());
 for (const [file, html, pathname] of INDEXABLE_PAGES) {
   const expected = `${SITE_ORIGIN}${pathname}`;
@@ -615,7 +645,7 @@ for (const [file, html, pathname] of INDEXABLE_PAGES) {
 }
 for (const loc of sitemapLocs) {
   if (!INDEXABLE_PAGES.some(([, , pathname]) => loc === `${SITE_ORIGIN}${pathname}`)) {
-    bad(`sitemap.xml lists ${loc}, which is not the canonical URL of any page checked here — add the page to INDEXABLE_PAGES in validate-site.ts, or drop the entry`);
+    bad(`sitemap.xml lists ${loc}, which is not the canonical URL of any page checked here — add the page to ROUTED_PAGES in validate-site.ts, or drop the entry`);
   }
 }
 
@@ -626,27 +656,6 @@ for (const loc of sitemapLocs) {
 // summary_large_image is a wide layout, so an image that is not wide gets
 // cropped or demoted to the small card. All of it is hand-written next to a
 // binary nobody opens, so the file is measured here instead.
-/** Pixel size of a PNG or JPEG from its header, or undefined for anything else. */
-const imageSize = (file: string): { width: number, height: number } | undefined => {
-  const data = fs.readFileSync(file);
-  // PNG: an 8-byte signature, then IHDR, whose first two fields are the size.
-  if (data.length >= 24 && data.readUInt32BE(0) === 0x89504e47) {
-    return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
-  }
-  // JPEG: a run of length-prefixed segments. The frame header (SOF0-SOF15,
-  // less the three codes in that range that are not frames) carries the size.
-  if (data.length >= 4 && data.readUInt16BE(0) === 0xffd8) {
-    let offset = 2;
-    while (offset + 9 <= data.length && data[offset] === 0xff) {
-      const marker = data[offset + 1];
-      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-        return { height: data.readUInt16BE(offset + 5), width: data.readUInt16BE(offset + 7) };
-      }
-      offset += 2 + data.readUInt16BE(offset + 2);
-    }
-  }
-  return undefined;
-};
 for (const [file, html, pathname] of INDEXABLE_PAGES) {
   const metaTags = startTags(html).filter((tag) => /^<meta\b/i.test(tag));
   const metaContent = (attribute: string, name: string): string | undefined => {
@@ -763,7 +772,7 @@ const namesSchemaOrg = (context: unknown) => [context].flat().some((value) => {
 const SCRIPT_BREAKOUT = /<\/script[\s/>]|<!--|--!?>/i;
 /** The nodes of the homepage's JSON-LD @graph, for the entity checks below. */
 const homepageEntities: any[] = [];
-for (const [file, html] of [['index.html', indexHtml], ['404.html', notFoundHtml]]) {
+for (const [file, html] of [['index.html', indexHtml], ['404.html', notFoundHtml], ...blogPages]) {
   const blocks = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi)];
   blocks.forEach(([, body], index) => {
     const name = `${file} JSON-LD block ${index + 1}`;
@@ -1669,7 +1678,12 @@ const descriptionMatch = indexHtml.match(/<meta\s+name="description"\s+content="
 // Every page in INDEXABLE_PAGES has a search result, so every one is held to
 // both rules; index.md and llms.txt quote only the homepage's.
 const DESCRIPTION_LIMIT = 160;
+const titles = new Map<string, string>();
 for (const [file, html] of INDEXABLE_PAGES) {
+  const title = /<title>([^<]+)<\/title>/.exec(withoutComments(html))?.[1];
+  if (title === undefined) bad(`${file} has no title`);
+  else if (titles.has(title)) bad(`${file} has the title of ${titles.get(title)}, so a search result cannot tell the two apart: ${title}`);
+  else titles.set(title, file);
   const metaTags = startTags(html).filter((tag) => /^<meta\b/i.test(tag));
   const contentsOf = (attribute: string, name: string) => metaTags
     .filter((tag) => attributeOf(tag, attribute)?.toLowerCase() === name)
@@ -1681,8 +1695,8 @@ for (const [file, html] of INDEXABLE_PAGES) {
   }
   const [description] = descriptions;
   // Counted in code points, so a character outside the BMP is one, as it is to
-  // a reader.
-  const length = [...description].length;
+  // a reader; so is an escaped one, such as &amp;.
+  const length = [...description.replace(/&(?:#\w+|\w+);/g, '-')].length;
   if (length > DESCRIPTION_LIMIT) {
     const copies = ['og:description', 'twitter:description', ...(file === 'index.html' ? ['index.md', 'llms.txt'] : [])];
     bad(`${file} meta description is ${length} characters — a search result shows about ${DESCRIPTION_LIMIT} and cuts the rest, so the limit is ${DESCRIPTION_LIMIT}. Shorten it (and the copies that quote it: ${copies.join(', ')})`);
@@ -1878,7 +1892,7 @@ if (!homepageRule) {
 // different casing or spacing is legal HTTP, but this is the one line the
 // file is meant to hold, and comparing it whole leaves nothing to parse.
 const HTML_CONTENT_TYPE = 'Content-Type: text/html; charset=utf-8';
-for (const htmlPath of ['/', '/api/']) {
+for (const htmlPath of ['/', '/api/', '/blog/', '/blog/2*']) {
   const rule = headerRuleValues(htmlPath);
   if (!rule?.includes(HTML_CONTENT_TYPE)) {
     bad(`_headers "${htmlPath}" rule does not set "${HTML_CONTENT_TYPE}" — without it the page is served as text/html with no charset`);
@@ -1950,7 +1964,7 @@ for (const [file, prefix] of [['index.md', ''], [LLMS_TXT, SITE_ORIGIN]]) {
 // --- Links that open a new tab say so. The arrow says it to the eye; a screen
 // reader gets it from one hidden sentence every such link points at, which
 // leaves the link's own name alone.
-for (const [file, html] of [['index.html', indexHtml], ['404.html', notFoundHtml], ['api/index.html', apiHtml]]) {
+for (const [file, html] of HTML_PAGES) {
   const tags = startTags(html);
   const newTab = tags.filter((tag) => /^<a\b/i.test(tag) && attributeOf(tag, 'target') === '_blank');
   if (newTab.length > 0 && !tags.some((tag) => attributeOf(tag, 'id') === 'new-tab')) {
@@ -2310,12 +2324,12 @@ for (const line of redirects.split('\n')) {
 // page on its own (html_handling: auto-trailing-slash), but with a 307 —
 // "temporary, keep asking for the old URL" — when the truth is that the page
 // has exactly one address. A rule in _redirects fires before the router's own,
-// and makes it a 301. The spellings are derived from INDEXABLE_PAGES, so a page
+// and makes it a 301. The spellings are derived from ROUTED_PAGES, so a page
 // added there is asked for its redirects here.
 const redirectRules = redirects.split('\n')
   .filter((line) => !/^\s*(#|$)/.test(line))
   .map((line) => line.trim().split(/\s+/));
-for (const [file, , pathname] of INDEXABLE_PAGES) {
+for (const [file, , pathname] of ROUTED_PAGES) {
   const sources = [
     `/${file}`,
     `/${file.replace(/\.html$/, '')}`,
@@ -2331,7 +2345,7 @@ for (const [file, , pathname] of INDEXABLE_PAGES) {
   }
 }
 
-// The not-found page is not in INDEXABLE_PAGES, and has two other spellings too.
+// The not-found page is not in ROUTED_PAGES, and has two other spellings too.
 for (const source of ['/404.html', '/404/']) {
   const rule = redirectRules.find(([from]) => from === source);
   if (!rule || rule[1] !== '/404' || rule[2] !== '301') {
@@ -2375,7 +2389,7 @@ if (notFoundRoute === undefined) {
 // every HTML page, with a ray id in it, so no hash can match; it copies a nonce
 // from the CSP header when it finds one, and the Worker is what puts one there.
 // That happens only on the paths run_worker_first sends it.
-for (const [file, , pathname] of INDEXABLE_PAGES) {
+for (const [file, , pathname] of ROUTED_PAGES) {
   if (!workerRoutes.includes(pathname)) {
     bad(`wrangler.jsonc run_worker_first does not route ${pathname} to the Worker — ${file} would be served without a CSP nonce, and the script Cloudflare injects into it blocked`);
   }
