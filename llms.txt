@@ -1,7 +1,7 @@
 # Jared Burrows
 
-> Android and Kotlin engineer with 10+ years building mobile and cloud products
-> for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.
+> Software engineer with 15 years building mobile and cloud products for Adobe,
+> Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.
 
 That work includes cross-platform products. I've shipped award-winning apps used
 by millions. In open source, I maintain a Gradle plugin, an Android app, and a
