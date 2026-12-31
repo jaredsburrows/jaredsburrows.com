@@ -108,10 +108,12 @@
          validate-site.ts fails if one is misspelled.
          Every field has to be sourceable from the site. Two are written only
          here: alternateName, the full name, and the companies' own addresses.
-         Person: worksFor and alumniOf are the Experience rows below, and
-         SoftwareSourceCode the Open source rows. Do not edit those by hand:
-         edit the rows and paste what validate-site.ts prints. alumniOf covers
-         past employers as well as schools; no school is recorded in this repo.
+         Person: worksFor, alumniOf and hasOccupation are the Experience rows
+         below, and SoftwareSourceCode the Open source rows. Do not edit those
+         by hand: edit the rows and paste what validate-site.ts prints. alumniOf
+         is the past employers; no school is recorded in this repo. The
+         consulting clients are not employers, so only hasOccupation has those
+         jobs.
          WebSite: the site name, so search results can show "Jared Burrows"
          instead of the bare domain; it matches og:site_name below. Deliberately
          no potentialAction/SearchAction. Google deprecated the Sitelinks
@@ -144,69 +146,94 @@
             },
             "alumniOf": [
               {
-                "@type": "OrganizationRole",
-                "roleName": "Android Consultant",
+                "@type": "Organization",
+                "name": "Google",
+                "url": "https://www.google.com/"
+              },
+              {
+                "@type": "Organization",
+                "name": "Microsoft",
+                "url": "https://www.microsoft.com/"
+              },
+              {
+                "@type": "Organization",
+                "name": "Yahoo",
+                "url": "https://www.yahoo.com/"
+              },
+              {
+                "@type": "Organization",
+                "name": "Northrop Grumman",
+                "url": "https://www.northropgrumman.com/"
+              }
+            ],
+            "hasOccupation": [
+              {
+                "@type": "Role",
+                "startDate": "2025",
+                "hasOccupation": {
+                  "@type": "Occupation",
+                  "name": "Senior Software Engineer",
+                  "description": "Adobe Premiere for Android."
+                }
+              },
+              {
+                "@type": "Role",
                 "startDate": "2025",
                 "endDate": "2025",
-                "alumniOf": {
-                  "@type": "Organization",
-                  "name": "NBCUniversal",
-                  "url": "https://www.nbcuniversal.com/"
+                "hasOccupation": {
+                  "@type": "Occupation",
+                  "name": "Android Consultant",
+                  "description": "NBCUniversal's Android app, including America's Got Talent voting."
                 }
               },
               {
-                "@type": "OrganizationRole",
-                "roleName": "Android Consultant",
+                "@type": "Role",
                 "startDate": "2024",
                 "endDate": "2024",
-                "alumniOf": {
-                  "@type": "Organization",
-                  "name": "Nike",
-                  "url": "https://www.nike.com/"
+                "hasOccupation": {
+                  "@type": "Occupation",
+                  "name": "Android Consultant",
+                  "description": "A cross-platform analytics SDK for the Nike and SNKRS apps."
                 }
               },
               {
-                "@type": "OrganizationRole",
-                "roleName": "Senior Software Engineer",
+                "@type": "Role",
                 "startDate": "2018",
                 "endDate": "2023",
-                "alumniOf": {
-                  "@type": "Organization",
-                  "name": "Google",
-                  "url": "https://www.google.com/"
+                "hasOccupation": {
+                  "@type": "Occupation",
+                  "name": "Senior Software Engineer",
+                  "description": "Messages, Google Home, and Nest for Android."
                 }
               },
               {
-                "@type": "OrganizationRole",
-                "roleName": "Software Engineer II",
+                "@type": "Role",
                 "startDate": "2016",
                 "endDate": "2018",
-                "alumniOf": {
-                  "@type": "Organization",
-                  "name": "Microsoft",
-                  "url": "https://www.microsoft.com/"
+                "hasOccupation": {
+                  "@type": "Occupation",
+                  "name": "Software Engineer II",
+                  "description": "Yammer for Android, now Viva Engage."
                 }
               },
               {
-                "@type": "OrganizationRole",
-                "roleName": "Software Engineer",
+                "@type": "Role",
                 "startDate": "2015",
                 "endDate": "2016",
-                "alumniOf": {
-                  "@type": "Organization",
-                  "name": "Yahoo",
-                  "url": "https://www.yahoo.com/"
+                "hasOccupation": {
+                  "@type": "Occupation",
+                  "name": "Software Engineer",
+                  "description": "Flurry's analytics and ads SDK for Android."
                 }
               },
               {
-                "@type": "OrganizationRole",
-                "roleName": "Software Engineer",
+                "@type": "Role",
                 "startDate": "2012",
                 "endDate": "2015",
-                "alumniOf": {
-                  "@type": "Organization",
-                  "name": "Northrop Grumman",
-                  "url": "https://www.northropgrumman.com/"
+                "hasOccupation": {
+                  "@type": "Occupation",
+                  "name": "Software Engineer",
+                  "description": "Android training apps and simulation software."
                 }
               }
             ],

@@ -2035,44 +2035,53 @@ const [undecoded] = /&(?!(?:amp|lt|gt|quot);)#?\w+;/.exec(projectsHtml + jobsHtm
 if (undecoded !== undefined) {
   bad(`index.html: a job or project row has ${undecoded}, which this check would copy into the JSON-LD as written — use the character itself`);
 }
-// Each company's own site, which only says which company is meant. The page does
-// not link to them, so a new company needs a line here.
+// Each employer's own site, which only says which company is meant. The page does
+// not link to them, so a new employer needs a line here.
 const COMPANY_SITES: Record<string, string> = {
   Adobe: 'https://www.adobe.com/',
-  NBCUniversal: 'https://www.nbcuniversal.com/',
-  Nike: 'https://www.nike.com/',
   Google: 'https://www.google.com/',
   Microsoft: 'https://www.microsoft.com/',
   Yahoo: 'https://www.yahoo.com/',
   'Northrop Grumman': 'https://www.northropgrumman.com/',
 };
 if (jobRows.length > 0 && jobRows.length === jobItems) {
-  const current: object[] = [];
-  const past: object[] = [];
+  // By name, so two jobs at one company are one employer. Its newest row, which
+  // comes first, says whether he still works there.
+  const employers = new Map<string, { current: boolean, organization: object }>();
+  const hasOccupation: object[] = [];
   let complete = true;
-  for (const [company, roleName, years] of jobRows) {
+  for (const [company, role, years, work] of jobRows) {
     const [, startDate, endDate = startDate] = /^(\d{4})(?:–(\d{4}|present))?$/.exec(years) ?? [];
     if (startDate === undefined) {
       bad(`index.html: the years of the ${company} job are ${JSON.stringify(years)} — write 2024, 2018–2023 or 2025–present, with an en dash, or the JSON-LD has no dates to give`);
       complete = false;
     }
+    const current = endDate === 'present';
+    // The dates are here and not on alumniOf, where schema.org reads startDate as
+    // the day someone left.
+    hasOccupation.push({
+      '@type': 'Role', startDate, ...(current ? {} : { endDate }), hasOccupation: { '@type': 'Occupation', name: role, description: work },
+    });
+    // A consultant's row names a client, not an employer.
+    if (/\bConsultant$/.test(role) || employers.has(company)) continue;
     if (!COMPANY_SITES[company]) {
       bad(`.github/validate-site.ts: COMPANY_SITES has no address for ${JSON.stringify(company)} — add the company's own site there, then run this again for the JSON-LD to paste`);
       complete = false;
     }
-    const organization = { '@type': 'Organization', name: company, url: COMPANY_SITES[company] };
-    if (endDate === 'present') current.push(organization);
-    else past.push({ '@type': 'OrganizationRole', roleName, startDate, endDate, alumniOf: organization });
+    employers.set(company, { current, organization: { '@type': 'Organization', name: company, url: COMPANY_SITES[company] } });
   }
+  const organizations = (current: boolean) => [...employers.values()].filter((employer) => employer.current === current).map(({ organization }) => organization);
+  const [worksFor, alumniOf] = [organizations(true), organizations(false)];
   const jobs = {
-    ...(current.length > 0 ? { worksFor: current.length === 1 ? current[0] : current } : {}),
-    ...(past.length > 0 ? { alumniOf: past } : {}),
+    ...(worksFor.length > 0 ? { worksFor: worksFor.length === 1 ? worksFor[0] : worksFor } : {}),
+    ...(alumniOf.length > 0 ? { alumniOf } : {}),
+    hasOccupation,
   };
-  const { worksFor, alumniOf } = homepageEntities.find((node) => node?.['@id'] === PERSON_ID) ?? {};
-  const written = { ...(worksFor === undefined ? {} : { worksFor }), ...(alumniOf === undefined ? {} : { alumniOf }) };
+  const person = homepageEntities.find((node) => node?.['@id'] === PERSON_ID) ?? {};
+  const written = Object.fromEntries(['worksFor', 'alumniOf', 'hasOccupation'].filter((name) => name in person).map((name) => [name, person[name]]));
   if (complete && !isDeepStrictEqual(written, jobs)) {
     const block = JSON.stringify(jobs, null, 2).split('\n').slice(1, -1).map((line) => `          ${line}`).join('\n');
-    bad(`index.html: the jobs in the JSON-LD Person are not the ones in <div class="jobs"> — a search engine would be told about different jobs from the ones on the page. Replace worksFor and alumniOf, above sameAs, with exactly this:\n${block},`);
+    bad(`index.html: the jobs in the JSON-LD Person are not the ones in <div class="jobs"> — a search engine would be told about different jobs from the ones on the page. Replace worksFor, alumniOf and hasOccupation, above sameAs, with exactly this:\n${block},`);
   }
 }
 if (projectRows.length > 0 && projectRows.length === projectLinks) {

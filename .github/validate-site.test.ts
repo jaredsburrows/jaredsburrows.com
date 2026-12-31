@@ -2203,13 +2203,6 @@ for (const [what, item] of [
     { 'index.html': originalIndexHtml.replace(JOBS_END, () => `          ${item}\n${JOBS_END}`) },
     1, '8 items in <div class="jobs">, but only 7 can be read');
 }
-testFiles('an ampersand in a job is compared unescaped', {
-  'index.html': originalIndexHtml.replace('Messages, Google Home, and Nest for Android.', 'Messages &amp; Nest.')
-    .replace('<span class="role">Software Engineer II</span>', '<span class="role">R&amp;D Engineer</span>')
-    .replace('"roleName": "Software Engineer II"', '"roleName": "R&D Engineer"'),
-  'index.md': originalIndexMd.replace('Messages, Google Home, and Nest for Android.', 'Messages & Nest.')
-    .replace('Microsoft — Software Engineer II', 'Microsoft — R&D Engineer'),
-}, 0);
 testFiles('the experience list without its role fails the build',
   { 'index.html': originalIndexHtml.replace('<ul role="list">', '<ul>') },
   1, 'the list in <div class="jobs"> is not <ul role="list">');
@@ -2236,35 +2229,67 @@ const withJob = (rows: [string, string], line: [string, string]) => {
 
 testFiles('a job whose role changed on the page fails the build and prints the block to paste',
   withJob(['<span class="role">Software Engineer II</span>', '<span class="role">Senior Engineer</span>'], ['Software Engineer II', 'Senior Engineer']),
-  1, [JOBS_DRIFT, '"roleName": "Senior Engineer"'], JOB_DRIFT);
-testFiles('a job that has ended moves from worksFor to alumniOf', (() => {
+  1, [JOBS_DRIFT, '"name": "Senior Engineer"'], JOB_DRIFT);
+testFiles('a job whose work changed on the page fails the build and prints the block to paste',
+  withJob(['<span class="d">Yammer for Android, now Viva Engage.', '<span class="d">Yammer.'], ['Yammer for Android, now Viva Engage.', 'Yammer.']),
+  1, [JOBS_DRIFT, '"description": "Yammer."'], JOB_DRIFT);
+testFiles('an ampersand in a job is compared unescaped', (() => {
+  const site = withJob(['<span class="role">Software Engineer II</span>', '<span class="role">R&amp;D Engineer</span>'], ['Software Engineer II', 'R&D Engineer']);
+  return {
+    'index.html': withGraph((graph) => {
+      ofType(graph, 'Person').hasOccupation[4].hasOccupation = { '@type': 'Occupation', name: 'R&D Engineer', description: 'Yammer & more.' };
+    }, site['index.html'].replace('<span class="d">Yammer for Android, now Viva Engage.', '<span class="d">Yammer &amp; more.')),
+    'index.md': site['index.md'].replace('Yammer for Android, now Viva Engage.', 'Yammer & more.'),
+  };
+})(), 0);
+testFiles('a job that has ended moves from worksFor to alumniOf and gets an end date', (() => {
   const site = withJob(['2025–present', '2025–2026'], ['2025–present', '2025–2026']);
   return {
     ...site,
     'index.html': withGraph((graph) => {
       const person = ofType(graph, 'Person');
-      person.alumniOf.unshift({
-        '@type': 'OrganizationRole', roleName: 'Senior Software Engineer', startDate: '2025', endDate: '2026', alumniOf: person.worksFor,
-      });
+      person.alumniOf.unshift(person.worksFor);
       delete person.worksFor;
+      person.hasOccupation[0].endDate = '2026';
     }, site['index.html']),
   };
 })(), 0);
-testFiles('two current jobs are both in worksFor', (() => {
-  const site = withJob(['<span class="yrs">2025</span>', '<span class="yrs">2025–present</span>'], ['Consultant, 2025.', 'Consultant, 2025–present.']);
+testFiles('two current employers are both in worksFor', (() => {
+  const site = withJob(['2018–2023', '2018–present'], ['2018–2023', '2018–present']);
   return {
     ...site,
     'index.html': withGraph((graph) => {
       const person = ofType(graph, 'Person');
-      person.worksFor = [person.worksFor, person.alumniOf.shift().alumniOf];
+      person.worksFor = [person.worksFor, person.alumniOf.shift()];
+      delete person.hasOccupation[3].endDate;
     }, site['index.html']),
   };
 })(), 0);
+testFiles('two jobs at one company are one employer, current if the newer job is', (() => {
+  const site = withJob(['<span class="t">Google</span>', '<span class="t">Adobe</span>'], ['- Google', '- Adobe']);
+  return {
+    ...site,
+    'index.html': withGraph((graph) => { ofType(graph, 'Person').alumniOf.shift(); }, site['index.html']),
+  };
+})(), 0);
+testFiles('a current consulting client is an occupation and not an employer', (() => {
+  const site = withJob(['<span class="yrs">2025</span>', '<span class="yrs">2025–present</span>'], ['Consultant, 2025.', 'Consultant, 2025–present.']);
+  return {
+    ...site,
+    'index.html': withGraph((graph) => { delete ofType(graph, 'Person').hasOccupation[1].endDate; }, site['index.html']),
+  };
+})(), 0);
+testFiles('a new consulting client needs no address',
+  withJob(['<span class="t">Nike</span>', '<span class="t">Example</span>'], ['- Nike', '- Example']),
+  0);
+testFiles('a consulting client listed as an employer in the JSON-LD fails the build',
+  { 'index.html': withGraph((graph) => ofType(graph, 'Person').alumniOf.unshift({ '@type': 'Organization', name: 'Nike', url: 'https://www.nike.com/' })) },
+  1, JOBS_DRIFT);
 testFiles('years with a hyphen fail the build and say how to write them',
   withJob(['2018–2023', '2018-2023'], ['2018–2023', '2018-2023']),
   1, 'the years of the Google job are "2018-2023"', JOBS_DRIFT);
-testFiles('a company with no address recorded fails the build and says where to add it',
-  withJob(['<span class="t">Nike</span>', '<span class="t">Example</span>'], ['- Nike', '- Example']),
+testFiles('an employer with no address recorded fails the build and says where to add it',
+  withJob(['<span class="t">Yahoo</span>', '<span class="t">Example</span>'], ['- Yahoo', '- Example']),
   1, 'COMPANY_SITES has no address for "Example"', JOBS_DRIFT);
 testFiles('a character reference the check does not decode fails the build',
   withJob(['>Software Engineer II', '>Engineer&rsquo;s Engineer'], ['Software Engineer II', 'Engineer&rsquo;s Engineer']),

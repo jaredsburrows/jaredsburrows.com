@@ -223,8 +223,9 @@ engine files the copy under the page.
 The jobs are rows in `index.html` and lines in `index.md`. Edit the rows, then
 run `node .github/validate-site.ts`: it prints the lines to paste into
 `index.md` and the block for the JSON-LD in the head. Write years as `2024`,
-`2018–2023` or `2025–present`. A new company also needs its own site's address in
-`COMPANY_SITES` in that script.
+`2018–2023` or `2025–present`. A new employer also needs its own site's address
+in `COMPANY_SITES` in that script. A role that ends in "Consultant" is client
+work: it is listed as an occupation, and the client is not called an employer.
 
 ### Open source list
 
