@@ -1003,9 +1003,11 @@ const slideDecks = (talks: Talk[]) => {
     author: { '@id': PERSON_ID },
   }));
 };
-/** Nodes as they are written in the @graph, ready to paste. */
+/** JSON to paste into the page: with < and > escaped, no text in it can end the script element. */
+const pageJson = (value: unknown, indent?: number) => JSON.stringify(value, null, indent).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+/** Nodes as they are written in the @graph. */
 const graphBlock = (nodes: object[]) =>
-  nodes.map((node) => JSON.stringify(node, null, 2).replace(/^/gm, ' '.repeat(10))).join(',\n');
+  nodes.map((node) => pageJson(node, 2).replace(/^/gm, ' '.repeat(10))).join(',\n');
 if (Array.isArray(talksFromJs)) {
   const decks = slideDecks(talksFromJs);
   const unlisted = talksFromJs.filter((talk) => talk.speakerdeck && !DECK_PAGES[talk.speakerdeck]);
@@ -2080,7 +2082,7 @@ if (jobRows.length > 0 && jobRows.length === jobItems) {
   const person = homepageEntities.find((node) => node?.['@id'] === PERSON_ID) ?? {};
   const written = Object.fromEntries(['worksFor', 'alumniOf', 'hasOccupation'].filter((name) => name in person).map((name) => [name, person[name]]));
   if (complete && !isDeepStrictEqual(written, jobs)) {
-    const block = JSON.stringify(jobs, null, 2).split('\n').slice(1, -1).map((line) => `          ${line}`).join('\n');
+    const block = pageJson(jobs, 2).split('\n').slice(1, -1).map((line) => `          ${line}`).join('\n');
     bad(`index.html: the jobs in the JSON-LD Person are not the ones in <div class="jobs"> — a search engine would be told about different jobs from the ones on the page. Replace worksFor, alumniOf and hasOccupation, above sameAs, with exactly this:\n${block},`);
   }
 }
@@ -2106,7 +2108,7 @@ const blog = blogName === undefined ? undefined
   : { '@type': 'Blog', '@id': `${SITE_ORIGIN}/blog/#blog`, name: unescapeText(blogName), url: `${SITE_ORIGIN}/blog/` };
 if (!homepageEntities.some((node) => node?.['@id'] === WEBSITE_ID && isDeepStrictEqual(node.hasPart, blog))) {
   bad(blog
-    ? `index.html JSON-LD has no WebSite whose hasPart is ${JSON.stringify(blog)}, the blog the page links to`
+    ? `index.html JSON-LD has no WebSite whose hasPart is ${pageJson(blog)}, the blog the page links to`
     : 'index.html JSON-LD has a WebSite with a hasPart, but the page has no row that links to /blog/');
 }
 

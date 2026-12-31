@@ -2303,6 +2303,23 @@ testFiles('a project only the JSON-LD lists fails the build',
   { 'index.html': withGraph((graph) => graph.push({ ...ofType(graph, 'SoftwareSourceCode'), name: 'old-repo' })) },
   1, PROJECTS_DRIFT);
 
+testFiles('the blocks printed for rows with markup characters can be pasted as they are', (() => {
+  const [work, line] = ['Yammer for Android, now Viva Engage.', PROJECT_LINE];
+  const site: Record<string, string> = {
+    'index.html': originalIndexHtml.replace(`>${work}`, '>Turns POMs --&gt; HTML.').replace(`>${line}`, '>Reads &lt;!-- and &lt;/script&gt;.'),
+    'index.md': originalIndexMd.replace(work, 'Turns POMs --> HTML.').replace(line, 'Reads <!-- and </script>.'),
+    'llms.txt': originalLlmsTxt.replace(line, 'Reads <!-- and </script>.'),
+  };
+  const { stderr } = runValidator(site);
+  const jobs = stderr.match(/^ {12}"worksFor"[\s\S]*?^ {12}\],\n(?! {12}")/m)?.[0] ?? '';
+  const projects = stderr.match(/^ {10}\{\n {12}"@type": "SoftwareSourceCode"[\s\S]*^ {10}\}$/m)?.[0] ?? '';
+  assert.ok(jobs && projects, `the validator printed no blocks to paste:\n${stderr}`);
+  site['index.html'] = site['index.html']
+    .replace(/^ {12}"worksFor"[\s\S]*?(?=^ {12}"sameAs")/m, () => jobs)
+    .replace(/^ {10}\{\n {12}"@type": "SoftwareSourceCode"[\s\S]*?(?=,\n {10}\{\n {12}"@type": "PresentationDigitalDocument")/m, () => projects);
+  return site;
+})(), 0);
+
 // --- When the page changed, and the blog it links to.
 testFiles('a lastmod of / moved without the ProfilePage fails the build',
   { 'sitemap.xml': originalSitemap.replace(/<lastmod>[^<]+/, '<lastmod>2030-01-02T00:00:00+00:00') },
