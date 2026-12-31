@@ -25,7 +25,7 @@ The first version wrote one HTML file for Android projects. Today it also handle
 
 The plan sounds simple: read each library's POM file and print its license. Then you meet real POM files.
 
-One license can be spelled many ways. For years the plugin matched names and URLs exactly, so every spelling had to be listed by hand. A plain `MIT` was not on the list. The text for CC0 shipped inside the plugin in 2023, but nothing pointed to it, so no report could ever use it. Last August I [replaced the exact matching](https://github.com/jaredsburrows/gradle-license-plugin/pull/843) with rules that normalize a name or URL before looking it up.
+One license can be spelled many ways. For years the plugin matched names and URLs exactly, so every spelling had to be listed by hand. A plain `MIT` was not on the list. The text for CC0 shipped inside the plugin in 2023, but nothing pointed to it, so no report could ever use it. In August I [replaced the exact matching](https://github.com/jaredsburrows/gradle-license-plugin/pull/843) with rules that normalize a name or URL before looking it up.
 
 A wrong answer is worse than a missing one. Hamcrest declares the "New BSD License", which has three clauses, but links to an old page that projects cite for both the two-clause and three-clause versions. The plugin trusted the link and printed the wrong license in full. It looked right, which is what made it bad. Now [the name wins when the link is ambiguous](https://github.com/jaredsburrows/gradle-license-plugin/pull/846).
 
@@ -55,7 +55,7 @@ The first README said the report would be copied to `src/main/assets/`. That lin
 
 An app usually has at least two variants, debug and release, and they can use different libraries. Both wrote to the same file. If you built debug, then release, then debug again, your debug app could contain one set of libraries and a report about the other. Nothing failed, and nothing warned you.
 
-An option for separate directories arrived in 0.9.2, but it was off by default. Last September I [turned it on by default](https://github.com/jaredsburrows/gradle-license-plugin/pull/881). That change will be in 0.10.0. Until then, you can set it yourself:
+An option for separate directories arrived in 0.9.2, but it was off by default. In September I [turned it on by default](https://github.com/jaredsburrows/gradle-license-plugin/pull/881). That change will be in 0.10.0. Until then, you can set it yourself:
 
 ```kotlin
 licenseReport {
