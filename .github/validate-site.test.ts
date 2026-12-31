@@ -859,13 +859,12 @@ for (const [origin, why, jsonOrigin = origin] of [
 
 // The other half, and the half a host check is easy to get wrong: none of
 // these is this origin, so none of them names a file in this tree and none may
-// be reported as missing. blog.jaredsburrows.com is in the block's sameAs list
-// today — a real subdomain served by something else entirely.
+// be reported as missing. A subdomain is another host too.
 for (const offOrigin of [
   'https://jaredsburrows.com.evil.test',
   'https://notjaredsburrows.com',
   '//jaredsburrows.com.evil.test',
-  'https://blog.jaredsburrows.com',
+  'https://other.jaredsburrows.com',
   'https://example.com',
 ]) {
   testFiles(`an og:image of ${offOrigin}${GONE} is not treated as a local file`,
@@ -1310,10 +1309,10 @@ testFiles('a root-relative llms.txt link to a file that does not exist fails clo
   1, 'references missing file');
 
 // The other half of the same rule: off-origin links are nobody's to resolve
-// here. blog.jaredsburrows.com is a real host this tree does not serve, and the
-// bare-eye similarity is exactly why the check parses the host (S18).
+// here. A subdomain is another host, and looks enough like this one that the
+// check has to parse it (S18).
 testFiles('an off-origin llms.txt link to a path this tree has no file for passes',
-  { 'llms.txt': `${originalLlmsTxt}\n- [Elsewhere](https://blog.jaredsburrows.com/nothing-here): another host.\n` }, 0);
+  { 'llms.txt': `${originalLlmsTxt}\n- [Elsewhere](https://other.jaredsburrows.com/nothing-here): another host.\n` }, 0);
 
 // A URL inside a fenced block is documentation of a URL, not a reference to
 // one — the same rule auth.md's heading check follows.
@@ -2126,7 +2125,7 @@ for (const [what, from, to, message] of [
 // --- A link that opens a new tab tells a screen reader so.
 testFiles('a new-tab link without its description fails the build',
   { 'index.html': originalIndexHtml.replace('rel="me noopener" aria-describedby="new-tab"', 'rel="me noopener"') },
-  1, 'index.html link to https://blog.jaredsburrows.com opens a new tab without aria-describedby="new-tab"');
+  1, 'index.html link to https://burrowsapps.com opens a new tab without aria-describedby="new-tab"');
 testFiles('new-tab links with nothing to point at fail the build',
   { 'index.html': originalIndexHtml.replace('<p id="new-tab" hidden>Opens in a new tab</p>', '') },
   1, 'index.html has links that open a new tab and no element with id="new-tab"');
