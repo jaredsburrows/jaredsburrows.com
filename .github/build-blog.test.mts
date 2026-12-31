@@ -318,6 +318,9 @@ for (const [name, file, from, to, message] of [
   ['broken JSON-LD', PAGE, '"@context"', '@context"', 'is not valid JSON'],
   ['a page missing from the sitemap', 'sitemap.xml', URL_OF(SLUG), URL_OF('2027-01-05-gone'), `does not list ${URL_OF(SLUG)}`],
   ['a sitemap entry with no page', 'sitemap.xml', URL_OF(SLUG), URL_OF('2027-01-05-gone'), 'gone, which is not the canonical URL'],
+  ['no redirect from /blog', '_redirects', '/blog /blog/ 301', '', 'has no rule for /blog '],
+  ['a temporary redirect from /blog/index', '_redirects', '/blog/index /blog/ 301', '/blog/index /blog/ 302', 'must redirect there with a 301'],
+  ["no redirect from a post's file name", '_redirects', '/blog/*.html /blog/:splat 301', '', "a post's .html"],
   ['posts without a charset', '_headers', '/blog/2*', '/blog/3*', '"/blog/2*" rule does not set'],
 ] as const) {
   test(`the validator rejects ${name}`, () => {

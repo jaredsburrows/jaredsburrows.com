@@ -21,8 +21,15 @@
 /api/index.html /api/ 301
 /api/index /api/ 301
 /api /api/ 301
+/blog/index.html /blog/ 301
+/blog/index /blog/ 301
+/blog /blog/ 301
 
 # The not-found page has one address, /404, which the Worker answers with a
 # 404. These are the router's other two spellings of it.
 /404.html /404 301
 /404/ /404 301
+
+# Every post's file name redirects to its URL too. Last, because Cloudflare
+# matches the exact rules first, /blog/index.html among them.
+/blog/*.html /blog/:splat 301

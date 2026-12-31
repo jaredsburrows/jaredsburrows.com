@@ -345,7 +345,7 @@ const checkLocal = (source: string, reference: string, base = '/'): string | und
 // rename invariant could be switched back off by REWRITING a reference rather
 // than deleting it. Host equality keeps out the lookalikes the trailing slash
 // used to handle: jaredsburrows.com.evil.test and notjaredsburrows.com are
-// different hosts and stay off-origin, and so does blog.jaredsburrows.com,
+// different hosts and stay off-origin, and so does other.jaredsburrows.com,
 // a real subdomain this repo does not serve. Only the one host this tree is
 // deployed to belongs in the set; adding another has to be a deliberate edit.
 const SITE_HOSTS = new Set([new URL(SITE_ORIGIN).host]);
@@ -1935,7 +1935,7 @@ if (!fs.existsSync(llmsPath)) {
   // through sameOriginPath, as everywhere else in this file, so a rewritten
   // host cannot smuggle a reference past the check; a root-relative target is
   // same-origin by construction and needs no parsing. Off-origin links (the
-  // blog, GitHub, LinkedIn) are not this tree's to keep honest.
+  // app site, GitHub, LinkedIn) are not this tree's to keep honest.
   for (const [, target] of llms.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
     const reference = sameOriginPath(target) ?? (/^\/(?!\/)/.test(target) ? target : undefined);
     if (reference !== undefined) checkLocal(LLMS_TXT, reference);
@@ -2325,11 +2325,12 @@ for (const line of redirects.split('\n')) {
 // "temporary, keep asking for the old URL" — when the truth is that the page
 // has exactly one address. A rule in _redirects fires before the router's own,
 // and makes it a 301. The spellings are derived from ROUTED_PAGES, so a page
-// added there is asked for its redirects here.
+// added there is asked for its redirects here. The blog's index has the same
+// three once there is a blog, and one pattern covers its posts.
 const redirectRules = redirects.split('\n')
   .filter((line) => !/^\s*(#|$)/.test(line))
   .map((line) => line.trim().split(/\s+/));
-for (const [file, , pathname] of ROUTED_PAGES) {
+for (const [file, , pathname] of [...ROUTED_PAGES, ...blogPages.filter(([, , pathname]) => pathname === '/blog/')]) {
   const sources = [
     `/${file}`,
     `/${file.replace(/\.html$/, '')}`,
@@ -2343,6 +2344,11 @@ for (const [file, , pathname] of ROUTED_PAGES) {
       bad(`_redirects sends ${source} to ${rule[1]} with ${rule[2] ?? 'no status (a 302)'} — it is another spelling of ${SITE_ORIGIN}${pathname} and must redirect there with a 301`);
     }
   }
+}
+
+const POST_REDIRECT = '/blog/*.html /blog/:splat 301';
+if (blogPages.length > 0 && !redirectRules.some((rule) => rule.join(' ') === POST_REDIRECT)) {
+  bad(`_redirects does not have "${POST_REDIRECT}" — the asset router would redirect a post's .html to its URL with a 307`);
 }
 
 // The not-found page is not in ROUTED_PAGES, and has two other spellings too.

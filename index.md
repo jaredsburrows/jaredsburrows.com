@@ -10,8 +10,7 @@ Gradle Summit.
 
 ## Elsewhere
 
-- [Blog](https://blog.jaredsburrows.com) — longer posts, usually about Android
-  or Gradle.
+- [Blog](/blog/) — longer posts, usually about Android or Gradle.
 - [Mobile apps](https://burrowsapps.com) — Android apps I've published under
   BurrowsApps.
 - [GitHub](https://github.com/jaredsburrows) — all of my public repositories.
