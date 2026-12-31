@@ -293,7 +293,6 @@ const indexPage = (posts: Post[]): string => page({
   type: 'website',
   head: jsonLd([{
     ...BLOG_NODE,
-    description: BLOG_DESCRIPTION,
     author: PERSON,
     publisher: { '@id': PERSON['@id'] },
     blogPost: posts.map(({ url, title, date }) => ({

@@ -137,7 +137,9 @@ test('the structured data of the list is the blog with the posts it shows', () =
   const { Blog: blog } = jsonLd(page);
   assert.equal(blog.name, page.querySelector('h1')?.textContent);
   assert.equal(blog.url, page.querySelector('link[rel=canonical]')?.getAttribute('href'));
-  assert.equal(blog.description, page.querySelector('meta[name=description]')?.getAttribute('content'));
+  // The page does not show its description.
+  assert.equal(blog.description, undefined);
+  assert.ok(page.querySelector('meta[name=description]')?.getAttribute('content'));
   assert.equal(blog.author.name, 'Jared Burrows');
   assert.equal(blog.publisher['@id'], blog.author['@id']);
   assert.deepEqual(blog.blogPost.map((entry: any) => [entry.headline, entry.url, entry.datePublished]),
