@@ -161,9 +161,9 @@ test('a title and description cannot break out of HTML, JSON-LD or XML', () => {
 });
 
 test('heading ids are readable and unique', () => {
-  const site = built({ '2027-01-05-x.md': post("## Don't `List<T>` & *go*\n## Same\n## Same-2\n## Same\n## Café\n## हिन्दी\n## ???") });
+  const site = built({ '2027-01-05-x.md': post("## Don't `List<T>` & *go*\n## Same\n## Same-2\n## Same\n## Café\n## हिन्दी\n## ???\n## Press **<kbd>Esc</kbd>** in [Vim](/v) &amp; it’s <b>done</b>") });
   assert.deepEqual([...html(site, 'blog/2027-01-05-x.html').querySelectorAll('h2')].map(({ id }) => id),
-    ['dont-list-t-go', 'same', 'same-2', 'same-3', 'café', 'हिन्दी', 'section']);
+    ['dont-list-t-go', 'same', 'same-2', 'same-3', 'café', 'हिन्दी', 'section', 'press-esc-in-vim-its-done']);
 });
 
 test('code and tables scroll by themselves, reached from the keyboard', () => {

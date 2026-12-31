@@ -10,7 +10,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { Marked, Renderer } from 'marked';
+import { Marked, Renderer, TextRenderer } from 'marked';
 import { imageSize } from './image-size.mts';
 
 interface Post {
@@ -71,6 +71,9 @@ const parseFrontMatter = (source: string): { fields: Map<string, string>, markdo
   return { fields, markdown };
 };
 
+/** The words of a heading, for its id: no formatting, and no HTML tags. */
+const headingText = Object.assign(new TextRenderer(), { html: () => '' });
+
 const renderMarkdown = (markdown: string, pageUrl: string): string => {
   const ids = new Set<string>();
   const scroller = (label: string) => `tabindex="0" role="group" aria-label="${label}"`;
@@ -78,7 +81,7 @@ const renderMarkdown = (markdown: string, pageUrl: string): string => {
     renderer: {
       heading({ tokens, depth }) {
         const html = this.parser.parseInline(tokens);
-        const base = html.replace(/<[^>]*>|&#39;|’/g, '').replace(/&[^;\s]+;/g, ' ').toLowerCase()
+        const base = this.parser.parseInline(tokens, headingText).replace(/&#39;|['’]/g, '').replace(/&[^;\s]+;/g, ' ').toLowerCase()
           .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'section';
         let id = base;
         for (let n = 2; ids.has(id); n += 1) id = `${base}-${n}`;
