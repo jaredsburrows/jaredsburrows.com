@@ -10,7 +10,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { Marked } from 'marked';
+import { Marked, Renderer } from 'marked';
 import { imageSize } from './image-size.mts';
 
 interface Post {
@@ -21,6 +21,7 @@ interface Post {
   date: string;
   updated: string;
   html: string;
+  feedHtml: string;
 }
 
 const root = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '..'));
@@ -42,6 +43,9 @@ const isDate = (text: string): boolean => {
   return /^\d{4}-\d\d-\d\d$/.test(text) && !Number.isNaN(time) && new Date(time).toISOString().startsWith(text);
 };
 
+// Noon, because midnight UTC is still the day before in the United States.
+const noon = (date: string): string => `${date}T12:00:00Z`;
+
 const timeElement = (date: string, attributes = ''): string => {
   const text = new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
   return `<time${attributes} datetime="${date}">${text}</time>`;
@@ -49,7 +53,7 @@ const timeElement = (date: string, attributes = ''): string => {
 
 /** The fields between the two --- lines, and the Markdown under them. */
 const parseFrontMatter = (source: string): { fields: Map<string, string>, markdown: string } => {
-  const [, block, markdown] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source.replace(/\r\n/g, '\n')) ?? [];
+  const [, block, markdown] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')) ?? [];
   if (block === undefined) throw new Error('must start with a --- line, the fields, and another --- line');
   const fields = new Map<string, string>();
   for (const line of block.split('\n')) {
@@ -58,7 +62,7 @@ const parseFrontMatter = (source: string): { fields: Map<string, string>, markdo
     if (!['title', 'description', 'updated'].includes(name)) throw new Error(`unknown front matter field "${name}"`);
     if (fields.has(name)) throw new Error(`front matter sets ${name} twice`);
     // This is not YAML: quotes would show up on the page.
-    if (/^(["']).*\1$/.test(value)) throw new Error(`${name} is taken as written, so remove the quotes around it`);
+    if (/^(["'])(?:(?!\1).)*\1$/.test(value)) throw new Error(`${name} is taken as written, so remove the quotes around it`);
     fields.set(name, value);
   }
   for (const name of ['title', 'description']) {
@@ -75,7 +79,7 @@ const renderMarkdown = (markdown: string, pageUrl: string): string => {
       heading({ tokens, depth }) {
         const html = this.parser.parseInline(tokens);
         const base = html.replace(/<[^>]*>|&#39;|’/g, '').replace(/&[^;\s]+;/g, ' ').toLowerCase()
-          .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'section';
+          .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'section';
         let id = base;
         for (let n = 2; ids.has(id); n += 1) id = `${base}-${n}`;
         ids.add(id);
@@ -96,19 +100,31 @@ const renderMarkdown = (markdown: string, pageUrl: string): string => {
         const name = header ? 'th' : 'td';
         return `<${name}${align ? ` class="${align}"` : ''}>${this.parser.parseInline(tokens)}</${name}>`;
       },
-      image({ href, title, text }) {
+      image(token) {
+        const { href } = token;
         const url = URL.parse(href, pageUrl);
         if (url?.origin !== SITE) throw new Error(`image ${href} is on another site, which the CSP blocks — add the file to static/image/`);
         const file = path.join(root, decodeURIComponent(url.pathname));
         if (!fs.existsSync(file)) throw new Error(`image ${href} does not exist`);
         const size = imageSize(file);
         if (!size) throw new Error(`image ${href} is not a PNG or JPEG`);
-        return `<img src="${escape(href)}" alt="${escape(text)}"${title ? ` title="${escape(title)}"` : ''} width="${size.width}" height="${size.height}">`;
+        const img = Renderer.prototype.image.call(this, token);
+        if (/ alt="\s*"/.test(img)) throw new Error(`image ${href} has no alt text`);
+        return img.replace(/>$/, ` width="${size.width}" height="${size.height}">`);
       },
     },
   });
   return (marked.parse(markdown, { async: false })).trim();
 };
+
+/** The post for a feed reader, which has no page to resolve a link against. */
+const withAbsoluteUrls = (html: string, pageUrl: string): string =>
+  // marked escapes quotes in text, so only real attributes match.
+  html.replace(/\b(href|src)="([^"]*)"/g, (_, name, value) => {
+    const target = URL.parse(value, pageUrl);
+    if (!target) throw new Error(`${value} is not a URL`);
+    return `${name}="${target.href}"`;
+  });
 
 const readPost = (name: string): Post => {
   const [, slug, date] = /^((\d{4}-\d\d-\d\d)-[a-z0-9]+(?:-[a-z0-9]+)*)\.md$/.exec(name) ?? [];
@@ -124,12 +140,22 @@ const readPost = (name: string): Post => {
   const html = renderMarkdown(markdown, url);
   if (html === '') throw new Error('has no text');
   if (/<h1\b/i.test(html)) throw new Error('has an h1 in the body — the title is the h1, so start at ##');
-  return { slug, url, title, description, date, updated, html };
+  let level = 1;
+  for (const [, next] of html.matchAll(/<h([2-6])\b/gi)) {
+    if (Number(next) > level + 1) throw new Error(`goes from h${level} to h${next}, which skips a heading level`);
+    level = Number(next);
+  }
+  // XML has no way to write these, not even escaped.
+  const [forbidden] = /[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.exec(title + description + html) ?? [];
+  if (forbidden !== undefined) {
+    throw new Error(`has the character U+${forbidden.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}, which the feed cannot contain`);
+  }
+  return { slug, url, title, description, date, updated, html, feedHtml: withAbsoluteUrls(html, url) };
 };
 
 /** A whole page. The head follows api/index.html. */
-const page = ({ title, description, url, type, head = '', trail = '', main }: {
-  title: string, description: string, url: string, type: string, head?: string, trail?: string, main: string,
+const page = ({ title, description, url, type, head = '', trail = '', foot = '', main }: {
+  title: string, description: string, url: string, type: string, head?: string, trail?: string, foot?: string, main: string,
 }): string => {
   const [t, d] = [escape(title), escape(description)];
   const image = `${SITE}/static/image/social-card.jpg`;
@@ -184,7 +210,7 @@ ${head}  </head>
 ${main}
       </main>
       <footer>
-        <a href="/blog/feed.xml">Atom feed</a>
+${foot}        <a href="/blog/feed.xml">Atom feed</a>
       </footer>
     </div>
   </body>
@@ -203,23 +229,24 @@ const postPage = ({ url, title, description, date, updated, html }: Post): strin
     description,
     url,
     mainEntityOfPage: url,
-    image: `${SITE}/static/image/social-card.jpg`,
-    datePublished: date,
-    dateModified: updated,
+    datePublished: noon(date),
+    dateModified: noon(updated),
     author: person,
     publisher: { '@id': person['@id'] },
   }, null, 2).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
   const updatedLine = updated === date ? '' : `
               <span class="dot">·</span>
               <span>updated ${timeElement(updated)}</span>`;
+  // A search result cuts a title at about 60 characters.
+  const withSite = `${title} — jaredsburrows.com`;
   // The body is not indented: spaces inside a pre would show.
   return page({
-    title: `${title} — jaredsburrows.com`,
+    title: [...withSite].length > 60 ? title : withSite,
     description,
     url,
     type: 'article',
-    head: `    <meta property="article:published_time" content="${date}">
-    <meta property="article:modified_time" content="${updated}">
+    head: `    <meta property="article:published_time" content="${noon(date)}">
+    <meta property="article:modified_time" content="${noon(updated)}">
     <script type="application/ld+json">
 ${jsonLd}
     </script>
@@ -227,6 +254,8 @@ ${jsonLd}
     trail: `
         <span class="dot">·</span>
         <a href="/blog/">Blog</a>`,
+    foot: `        <a href="/blog/">All posts</a>
+`,
     main: `        <article class="post">
           <header class="id-text">
             <h1>${escape(title)}</h1>
@@ -260,15 +289,6 @@ ${posts.map(({ slug, title, description, date }) => `            <a href="/blog/
 const lastUpdated = (posts: Post[]): string => posts.map(({ updated }) => updated).sort().at(-1) as string;
 
 const feed = (posts: Post[]): string => {
-  // Noon, because midnight UTC is still the day before in the United States.
-  const time = (date: string) => `${date}T12:00:00Z`;
-  // A feed reader has no page to resolve a link against. marked escapes quotes
-  // in text, so only real attributes match.
-  const absolute = ({ html, url }: Post) => html.replace(/\b(href|src)="([^"]*)"/g, (_, name, value) => {
-    const target = URL.parse(value, url);
-    if (!target) throw new Error(`${value} is not a URL`);
-    return `${name}="${target.href}"`;
-  });
   return `<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
   <id>${BLOG}</id>
@@ -276,7 +296,7 @@ const feed = (posts: Post[]): string => {
   <subtitle>${escape(BLOG_DESCRIPTION)}</subtitle>
   <link rel="alternate" type="text/html" href="${BLOG}"/>
   <link rel="self" type="application/atom+xml" href="${FEED}"/>
-  <updated>${time(lastUpdated(posts))}</updated>
+  <updated>${noon(lastUpdated(posts))}</updated>
   <author>
     <name>Jared Burrows</name>
     <uri>${SITE}/</uri>
@@ -285,10 +305,10 @@ ${posts.map((post) => `  <entry>
     <id>${post.url}</id>
     <title>${escape(post.title)}</title>
     <link rel="alternate" type="text/html" href="${post.url}"/>
-    <published>${time(post.date)}</published>
-    <updated>${time(post.updated)}</updated>
+    <published>${noon(post.date)}</published>
+    <updated>${noon(post.updated)}</updated>
     <summary>${escape(post.description)}</summary>
-    <content type="html">${escape(absolute(post))}</content>
+    <content type="html">${escape(post.feedHtml)}</content>
   </entry>
 `).join('')}</feed>
 `;

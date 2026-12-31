@@ -557,7 +557,14 @@ for (const [file, html] of blogPages) {
   const ids = tags.map((tag) => attributeOf(tag, 'id'));
   for (const tag of tags) {
     const href = attributeOf(tag, 'href');
-    if (href?.startsWith('#') && !ids.includes(decodeURIComponent(href.slice(1)))) {
+    if (!href?.startsWith('#')) continue;
+    let id = href.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // A stray percent sign: a browser looks for the id as written.
+    }
+    if (!ids.includes(id)) {
       bad(`${file} links to ${href}, and nothing on the page has that id`);
     }
   }
@@ -1688,8 +1695,8 @@ for (const [file, html] of INDEXABLE_PAGES) {
   }
   const [description] = descriptions;
   // Counted in code points, so a character outside the BMP is one, as it is to
-  // a reader.
-  const length = [...description].length;
+  // a reader; so is an escaped one, such as &amp;.
+  const length = [...description.replace(/&(?:#\w+|\w+);/g, '-')].length;
   if (length > DESCRIPTION_LIMIT) {
     const copies = ['og:description', 'twitter:description', ...(file === 'index.html' ? ['index.md', 'llms.txt'] : [])];
     bad(`${file} meta description is ${length} characters — a search result shows about ${DESCRIPTION_LIMIT} and cuts the rest, so the limit is ${DESCRIPTION_LIMIT}. Shorten it (and the copies that quote it: ${copies.join(', ')})`);

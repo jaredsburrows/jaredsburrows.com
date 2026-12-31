@@ -93,7 +93,12 @@ test('a post becomes a page that names its canonical URL everywhere', () => {
   assert.equal(data['@type'], 'BlogPosting');
   assert.equal(data.url, url);
   assert.equal(data.author['@id'], 'https://jaredsburrows.com/#person');
-  assert.deepEqual([data.datePublished, data.dateModified], ['2027-01-05', '2027-02-01']);
+  const times = ['2027-01-05T12:00:00Z', '2027-02-01T12:00:00Z'];
+  assert.deepEqual([data.datePublished, data.dateModified], times);
+  assert.deepEqual(['published', 'modified'].map((name) => page.querySelector(`meta[property="article:${name}_time"]`)?.getAttribute('content')), times);
+  assert.equal(data.image, undefined);
+  assert.deepEqual([...page.querySelectorAll('footer a')].map((a) => [a.textContent, a.getAttribute('href')]),
+    [['All posts', '/blog/'], ['Atom feed', '/blog/feed.xml']]);
 
   const entry = xml(site, 'blog/feed.xml').querySelector('entry') as Element;
   assert.equal(entry.querySelector('id')?.textContent, url);
@@ -144,7 +149,7 @@ test('a title and description cannot break out of HTML, JSON-LD or XML', () => {
   const description = '"quoted" <b> & </title>';
   const site = built({ '2027-01-05-x.md': post('Hi.', { title, description }) });
   const page = html(site, 'blog/2027-01-05-x.html');
-  assert.equal(page.title, `${title} — jaredsburrows.com`);
+  assert.equal(page.title, title);
   assert.equal(page.querySelector('h1')?.textContent, title);
   assert.equal(page.querySelector('meta[name=description]')?.getAttribute('content'), description);
   assert.equal(page.querySelectorAll('script').length, 1);
@@ -156,9 +161,9 @@ test('a title and description cannot break out of HTML, JSON-LD or XML', () => {
 });
 
 test('heading ids are readable and unique', () => {
-  const site = built({ '2027-01-05-x.md': post("## Don't `List<T>` & *go*\n## Same\n## Same-2\n## Same\n## Café\n## ???") });
+  const site = built({ '2027-01-05-x.md': post("## Don't `List<T>` & *go*\n## Same\n## Same-2\n## Same\n## Café\n## हिन्दी\n## ???") });
   assert.deepEqual([...html(site, 'blog/2027-01-05-x.html').querySelectorAll('h2')].map(({ id }) => id),
-    ['dont-list-t-go', 'same', 'same-2', 'same-3', 'café', 'section']);
+    ['dont-list-t-go', 'same', 'same-2', 'same-3', 'café', 'हिन्दी', 'section']);
 });
 
 test('code and tables scroll by themselves, reached from the keyboard', () => {
@@ -189,6 +194,32 @@ test('the feed has the whole post, with absolute links', () => {
   assert.deepEqual(['src', 'alt', 'width', 'height'].map((name) => image?.getAttribute(name)), ['/static/k.png', 'j', '640', '480']);
 });
 
+test('image alt and title are plain text', () => {
+  const site = siteWith({ '2027-01-05-x.md': post('![Tom &amp; Jerry *bold* `<b>`](/k.png "A &amp; B")') });
+  fs.writeFileSync(path.join(site, 'k.png'), PNG);
+  build(site);
+  const image = html(site, 'blog/2027-01-05-x.html').querySelector('img');
+  assert.deepEqual(['alt', 'title', 'height'].map((name) => image?.getAttribute(name)), ['Tom & Jerry bold <b>', 'A & B', '480']);
+});
+
+test('the site name follows a title only while both fit in 60 characters', () => {
+  const site = built({ '2027-01-05-x.md': post('X', { title: 'x'.repeat(40) }), '2027-01-05-y.md': post('Y', { title: 'y'.repeat(41) }) });
+  assert.equal(html(site, 'blog/2027-01-05-x.html').title, `${'x'.repeat(40)} — jaredsburrows.com`);
+  const page = html(site, 'blog/2027-01-05-y.html');
+  assert.equal(page.title, 'y'.repeat(41));
+  assert.equal(page.querySelector('meta[property="og:title"]')?.getAttribute('content'), page.title);
+});
+
+test('quotes inside a value are part of it', () => {
+  const title = '"Android" vs "iOS"';
+  assert.equal(html(built({ '2027-01-05-x.md': post('Hi.', { title }) }), 'blog/2027-01-05-x.html').querySelector('h1')?.textContent, title);
+});
+
+test('a byte order mark is ignored', () => {
+  assert.equal(read(built({ '2027-01-05-x.md': `\uFEFF${post('Hi.')}` }), 'blog/2027-01-05-x.html'),
+    read(built({ '2027-01-05-x.md': post('Hi.') }), 'blog/2027-01-05-x.html'));
+});
+
 test('a post written with CRLF line endings reads the same', () => {
   const text = post('## A\n\n```\nb\n```');
   const [lf, crlf] = [text, text.replaceAll('\n', '\r\n')].map((source) => snapshot(built({ '2027-01-05-x.md': source })));
@@ -217,6 +248,14 @@ for (const [name, file, text, message] of [
   ['an updated date before the post', GOOD, post('Hi.', { extra: 'updated: 2027-01-04\n' }), "before the post's own date"],
   ['an h1', GOOD, post('# Hi'), 'has an h1'],
   ['an h1 as HTML', GOOD, post('<h1>Hi</h1>'), 'has an h1'],
+  ['a skipped heading level', GOOD, post('## A\n#### B'), 'goes from h2 to h4'],
+  ['a body that starts at h3', GOOD, post('### A'), 'goes from h1 to h3'],
+  ['a form feed', GOOD, post('a\fb'), 'U+000C'],
+  ['an escape in code', GOOD, post('```\n\x1b[0m\n```'), 'U+001B'],
+  ['a vertical tab in the title', GOOD, post('Hi.', { title: 'a\vb' }), 'U+000B'],
+  ['a control character in the description', GOOD, post('Hi.', { description: 'a\x01b' }), 'U+0001'],
+  ['a link that is not a URL', GOOD, post('[a](http://[)'), 'is not a URL'],
+  ['an image with no alt text', GOOD, post('![](/k.png)'), 'has no alt text'],
   ['no text', GOOD, post(''), 'has no text'],
   ['a missing image', GOOD, post('![a](/b.png)'), 'image /b.png does not exist'],
   ['an image on another site', GOOD, post('![a](https://example.com/b.png)'), 'is on another site'],
@@ -225,6 +264,7 @@ for (const [name, file, text, message] of [
   test(`${name} fails the build, names the post and writes nothing`, () => {
     const site = built({ '2026-01-01-old.md': post('Old.') });
     fs.writeFileSync(path.join(site, 'posts', file), text);
+    fs.writeFileSync(path.join(site, 'k.png'), PNG);
     const before = snapshot(site);
     const { status, output } = run('build-blog.mts', site);
     assert.equal(status, 1);
@@ -252,6 +292,14 @@ const fullSite = (): string => {
   return site;
 };
 
+test('the validator counts a description as it reads, not as it is escaped', () => {
+  const site = fullSite();
+  setPosts(site, { [`${SLUG}.md`]: post('Hi.', { description: '&"'.repeat(80) }) });
+  build(site);
+  const { status, output } = run('validate-site.ts', site);
+  assert.equal(status, 0, output);
+});
+
 test('the validator accepts a generated blog', () => {
   const { status, output } = run('validate-site.ts', fullSite());
   assert.equal(status, 0, output);
@@ -260,6 +308,7 @@ test('the validator accepts a generated blog', () => {
 for (const [name, file, from, to, message] of [
   ['a link to a missing post', PAGE, 'href="/blog/2027-01-04-y"', 'href="/blog/2027-01-04-z"', 'references missing file /blog/2027-01-04-z'],
   ['a link to a missing heading', PAGE, 'href="#a"', 'href="#b"', 'links to #b'],
+  ['a link to a heading with a stray percent sign', PAGE, 'href="#a"', 'href="#100%"', 'links to #100%, and nothing'],
   ['a canonical with .html', PAGE, `rel="canonical" href="${URL_OF(SLUG)}`, `rel="canonical" href="${URL_OF(SLUG)}.html`, 'canonical is'],
   ['a second page with the same title', PAGE, '<title>X —', '<title>Y —', 'has the title of'],
   ['no title', PAGE, /<title>.*<\/title>/, '', 'has no title'],

@@ -22,6 +22,12 @@
   margin-bottom: 18px;
 }
 
+/* A post's title is longer than a repository's name. */
+.blog nav .t {
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
 .post {
   font-size: 16px;
   line-height: 1.6;
@@ -176,4 +182,16 @@
 .post .center,
 .post .right {
   white-space: nowrap;
+}
+
+/* The date goes last, so the title has the whole width. */
+@media (max-width: 560px) {
+  .blog nav a {
+    grid-template-columns: 1fr;
+  }
+
+  .blog nav .ar {
+    grid-row: auto;
+    grid-column: 1;
+  }
 }

@@ -97,7 +97,8 @@ title: The title
 description: One sentence for search results and the list, 160 characters at most.
 updated: 2027-01-31
 ---
-The text. Its headings start at ##, because the title is the h1.
+The text. Its headings start at ##, because the title is the h1,
+and skip no level.
 ```
 
 `updated` is optional. Then build, and commit the post with what the build wrote:
@@ -114,7 +115,7 @@ removes its page. A mistake in a post stops the build with its name and leaves
 the files as they were.
 
 Images are PNG or JPEG files under `static/image/`, linked as
-`/static/image/name.png`; the CSP blocks other sites' images. A post with a
+`/static/image/name.png`, with alt text; the CSP blocks other sites' images. A post with a
 `<script>`, a `<style>` or a `style` attribute fails CI, for the same reason.
 Preview with `npx wrangler dev`: `python3 -m http.server` does not serve a page
 without its `.html`.
