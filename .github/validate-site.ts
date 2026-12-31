@@ -1003,6 +1003,11 @@ const slideDecks = (talks: Talk[]) => {
     author: { '@id': PERSON_ID },
   }));
 };
+/** JSON to paste into the page: with < and > escaped, no text in it can end the script element. */
+const pageJson = (value: unknown, indent?: number) => JSON.stringify(value, null, indent).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+/** Nodes as they are written in the @graph. */
+const graphBlock = (nodes: object[]) =>
+  nodes.map((node) => pageJson(node, 2).replace(/^/gm, ' '.repeat(10))).join(',\n');
 if (Array.isArray(talksFromJs)) {
   const decks = slideDecks(talksFromJs);
   const unlisted = talksFromJs.filter((talk) => talk.speakerdeck && !DECK_PAGES[talk.speakerdeck]);
@@ -1011,8 +1016,7 @@ if (Array.isArray(talksFromJs)) {
   }
   // Without every page there is no right block to print.
   if (unlisted.length === 0 && !isDeepStrictEqual(homepageEntities.filter((node) => node?.['@type'] === 'PresentationDigitalDocument'), decks)) {
-    const block = decks.map((deck) => JSON.stringify(deck, null, 2).split('\n').map((line) => `          ${line}`).join('\n')).join(',\n');
-    bad(`index.html: the slide decks in the JSON-LD @graph are not what static/js/talks.js renders to — a search engine would be told about different talks from the ones on the page. Replace the PresentationDigitalDocument nodes with exactly this:\n${block}`);
+    bad(`index.html: the slide decks in the JSON-LD @graph are not what static/js/talks.js renders to — a search engine would be told about different talks from the ones on the page. Replace the PresentationDigitalDocument nodes with exactly this:\n${graphBlock(decks)}`);
   }
 }
 
@@ -2027,6 +2031,87 @@ if (jobRows.length === 0) {
   }
 }
 
+// --- The same two lists in the JSON-LD: the jobs in the Person, and a node per
+// project.
+const [undecoded] = /&(?!(?:amp|lt|gt|quot);)#?\w+;/.exec(projectsHtml + jobsHtml) ?? [];
+if (undecoded !== undefined) {
+  bad(`index.html: a job or project row has ${undecoded}, which this check would copy into the JSON-LD as written — use the character itself`);
+}
+// Each employer's own site, which only says which company is meant. The page does
+// not link to them, so a new employer needs a line here.
+const COMPANY_SITES: Record<string, string> = {
+  Adobe: 'https://www.adobe.com/',
+  Google: 'https://www.google.com/',
+  Microsoft: 'https://www.microsoft.com/',
+  Yahoo: 'https://www.yahoo.com/',
+  'Northrop Grumman': 'https://www.northropgrumman.com/',
+};
+if (jobRows.length > 0 && jobRows.length === jobItems) {
+  // By name, so two jobs at one company are one employer. Its newest row, which
+  // comes first, says whether he still works there.
+  const employers = new Map<string, { current: boolean, organization: object }>();
+  const hasOccupation: object[] = [];
+  let complete = true;
+  for (const [company, role, years, work] of jobRows) {
+    const [, startDate, endDate = startDate] = /^(\d{4})(?:–(\d{4}|present))?$/.exec(years) ?? [];
+    if (startDate === undefined) {
+      bad(`index.html: the years of the ${company} job are ${JSON.stringify(years)} — write 2024, 2018–2023 or 2025–present, with an en dash, or the JSON-LD has no dates to give`);
+      complete = false;
+    }
+    const current = endDate === 'present';
+    // The dates are here and not on alumniOf, where schema.org reads startDate as
+    // the day someone left.
+    hasOccupation.push({
+      '@type': 'Role', startDate, ...(current ? {} : { endDate }), hasOccupation: { '@type': 'Occupation', name: role, description: work },
+    });
+    // A consultant's row names a client, not an employer.
+    if (/\bConsultant$/.test(role) || employers.has(company)) continue;
+    if (!COMPANY_SITES[company]) {
+      bad(`.github/validate-site.ts: COMPANY_SITES has no address for ${JSON.stringify(company)} — add the company's own site there, then run this again for the JSON-LD to paste`);
+      complete = false;
+    }
+    employers.set(company, { current, organization: { '@type': 'Organization', name: company, url: COMPANY_SITES[company] } });
+  }
+  const organizations = (current: boolean) => [...employers.values()].filter((employer) => employer.current === current).map(({ organization }) => organization);
+  const [worksFor, alumniOf] = [organizations(true), organizations(false)];
+  const jobs = {
+    ...(worksFor.length > 0 ? { worksFor: worksFor.length === 1 ? worksFor[0] : worksFor } : {}),
+    ...(alumniOf.length > 0 ? { alumniOf } : {}),
+    hasOccupation,
+  };
+  const person = homepageEntities.find((node) => node?.['@id'] === PERSON_ID) ?? {};
+  const written = Object.fromEntries(['worksFor', 'alumniOf', 'hasOccupation'].filter((name) => name in person).map((name) => [name, person[name]]));
+  if (complete && !isDeepStrictEqual(written, jobs)) {
+    const block = pageJson(jobs, 2).split('\n').slice(1, -1).map((line) => `          ${line}`).join('\n');
+    bad(`index.html: the jobs in the JSON-LD Person are not the ones in <div class="jobs"> — a search engine would be told about different jobs from the ones on the page. Replace worksFor, alumniOf and hasOccupation, above sameAs, with exactly this:\n${block},`);
+  }
+}
+if (projectRows.length > 0 && projectRows.length === projectLinks) {
+  const projects = projectRows.map(({ url, name, line }) => ({
+    '@type': 'SoftwareSourceCode', name, description: line, codeRepository: url, url, author: { '@id': PERSON_ID },
+  }));
+  if (!isDeepStrictEqual(homepageEntities.filter((node) => node?.['@type'] === 'SoftwareSourceCode'), projects)) {
+    bad(`index.html: the projects in the JSON-LD @graph are not the ones in <div class="projects"> — a search engine would be told about different projects from the ones on the page. Replace the SoftwareSourceCode nodes with exactly this:\n${graphBlock(projects)}`);
+  }
+}
+
+// --- The other two facts the JSON-LD repeats: when the page last changed, and
+// the blog it links to.
+const homeLastmod = withoutComments(sitemapXml).match(/<loc>https:\/\/jaredsburrows\.com\/<\/loc>\s*<lastmod>([^<]+)<\/lastmod>/)?.[1];
+if (homeLastmod === undefined) {
+  bad('sitemap.xml has no lastmod right after the loc of / — the ProfilePage in the JSON-LD has no dateModified to match');
+} else if (!homepageEntities.some((node) => node?.['@type'] === 'ProfilePage' && node.dateModified === homeLastmod)) {
+  bad(`index.html JSON-LD has no ProfilePage whose dateModified is ${JSON.stringify(homeLastmod)}, the lastmod of / in sitemap.xml — change the two together`);
+}
+const blogName = withoutComments(indexHtml).match(/<a href="\/blog\/">\s*<span class="t">([^<]+)<\/span>/)?.[1];
+const blog = blogName === undefined ? undefined
+  : { '@type': 'Blog', '@id': `${SITE_ORIGIN}/blog/#blog`, name: unescapeText(blogName), url: `${SITE_ORIGIN}/blog/` };
+if (!homepageEntities.some((node) => node?.['@id'] === WEBSITE_ID && isDeepStrictEqual(node.hasPart, blog))) {
+  bad(blog
+    ? `index.html JSON-LD has no WebSite whose hasPart is ${pageJson(blog)}, the blog the page links to`
+    : 'index.html JSON-LD has a WebSite with a hasPart, but the page has no row that links to /blog/');
+}
+
 // --- One spelling per profile. LinkedIn was linked at linkedin.com on the page
 // and at www.linkedin.com in the JSON-LD, and burrowsapps.com the other way
 // around: to a crawler matching sameAs against the links, two profiles. The
@@ -2441,4 +2526,4 @@ if (errors.length > 0) {
   for (const message of errors) console.error(`  - ${message}`);
   process.exit(1);
 }
-console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, experience list, one URL per profile, llms.txt index, agent links, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing, security.txt expiry)');
+console.log('✓ site invariants hold (CSP parity + coverage + inline hashes, id contract, file references, canonical URLs, touch icons, talks markup, description length + parity, link-preview image, JSON-LD, auth.md discovery, linked entities, slide decks, markdown twin, new-tab links, open-source list, experience list, jobs + projects + blog in the JSON-LD, one URL per profile, llms.txt index, agent links, API catalog, ARD manifest, MCP server card, agent skills index, OAuth metadata, A2A agent card, HTML charset, _headers overlap, COOP, / stays uncacheable, _redirects syntax, permanent redirects, nonce routing, /api/ methods + CORS, /404 routing, security.txt expiry)');
