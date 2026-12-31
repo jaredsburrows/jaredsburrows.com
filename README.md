@@ -111,8 +111,10 @@ git add posts blog sitemap.xml
 `.github/build-blog.mts` writes the page, the list at `/blog/`, the Atom feed at
 `/blog/feed.xml` and the `/blog/` entries of `sitemap.xml`, so never edit those
 by hand; CI rebuilds and fails if they differ. Deleting a post and building
-removes its page. A mistake in a post stops the build with its name and leaves
-the files as they were.
+removes its page. The build also writes each page's JSON-LD: the `Blog` and its
+posts on the list, a `BlogPosting` on each post, and breadcrumbs on both. A
+mistake in a post stops the build with its name and leaves the files as they
+were.
 
 Images are PNG or JPEG files under `static/image/`, linked as
 `/static/image/name.png`, with alt text; the CSP blocks other sites' images. A post with a

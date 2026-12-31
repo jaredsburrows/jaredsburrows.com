@@ -56,6 +56,16 @@ const read = (site: string, name: string): string => fs.readFileSync(path.join(s
 const html = (site: string, name: string): Document => new JSDOM(read(site, name)).window.document;
 /** Throws on markup that is not well formed. */
 const xml = (site: string, name: string): Document => new JSDOM(read(site, name), { contentType: 'text/xml' }).window.document;
+/** The nodes of the page's one JSON-LD block, by @type. */
+const jsonLd = (page: Document): Record<string, any> => {
+  const blocks = page.querySelectorAll('script[type="application/ld+json"]');
+  assert.equal(blocks.length, 1);
+  const data = JSON.parse(blocks[0].textContent ?? '');
+  assert.equal(data['@context'], 'https://schema.org');
+  return Object.fromEntries(data['@graph'].map((node: any) => [node['@type'], node]));
+};
+const crumbs = (page: Document) => jsonLd(page).BreadcrumbList.itemListElement
+  .map(({ position, name, item }: any) => [position, name, item]);
 const texts = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((element) => element.textContent);
 /** Every file under the site and its content. */
 const snapshot = (site: string) => Object.fromEntries(fs.readdirSync(site, { recursive: true, withFileTypes: true })
@@ -89,8 +99,7 @@ test('a post becomes a page that names its canonical URL everywhere', () => {
   assert.deepEqual([...page.querySelectorAll('article time')].map((time) => [time.getAttribute('datetime'), time.textContent]),
     [['2027-01-05', 'Jan 5, 2027'], ['2027-02-01', 'Feb 1, 2027']]);
 
-  const data = JSON.parse(page.querySelector('script[type="application/ld+json"]')?.textContent ?? '');
-  assert.equal(data['@type'], 'BlogPosting');
+  const data = jsonLd(page).BlogPosting;
   assert.equal(data.url, url);
   assert.equal(data.author['@id'], 'https://jaredsburrows.com/#person');
   const times = ['2027-01-05T12:00:00Z', '2027-02-01T12:00:00Z'];
@@ -123,6 +132,39 @@ test('the index, feed and sitemap list posts newest first', () => {
   assert.equal(entries[0].querySelector('lastmod')?.textContent, '2027-03-04T00:00:00+00:00');
 });
 
+test('the structured data of the list is the blog with the posts it shows', () => {
+  const page = html(built({ '2026-12-31-b.md': post('B.', { title: 'B & C' }), '2027-01-02-c.md': post('C.', { title: 'C' }) }), 'blog/index.html');
+  const { Blog: blog } = jsonLd(page);
+  assert.equal(blog.name, page.querySelector('h1')?.textContent);
+  assert.equal(blog.url, page.querySelector('link[rel=canonical]')?.getAttribute('href'));
+  assert.equal(blog.description, page.querySelector('meta[name=description]')?.getAttribute('content'));
+  assert.equal(blog.author.name, 'Jared Burrows');
+  assert.equal(blog.publisher['@id'], blog.author['@id']);
+  assert.deepEqual(blog.blogPost.map((entry: any) => [entry.headline, entry.url, entry.datePublished]),
+    [...page.querySelectorAll('nav a')].map((a) => [a.querySelector('.t')?.textContent,
+      `https://jaredsburrows.com${a.getAttribute('href')}`, `${a.querySelector('time')?.getAttribute('datetime')}T12:00:00Z`]));
+  for (const entry of blog.blogPost) assert.deepEqual(entry.author, { '@id': blog.author['@id'] });
+});
+
+test('breadcrumbs follow the links at the top of the page, and end at the page', () => {
+  const site = built({ '2027-01-05-x.md': post('Hi.', { title: 'A <title> & more' }) });
+  for (const [name, last] of [['blog/index.html', []], ['blog/2027-01-05-x.html', [['Blog', 'https://jaredsburrows.com/blog/']]]] as const) {
+    const page = html(site, name);
+    const links = [...page.querySelectorAll('.wrap > header a')].map((a) => [a.textContent, new URL(a.getAttribute('href') ?? '', 'https://jaredsburrows.com').href]);
+    assert.deepEqual(links, [['Jared Burrows', 'https://jaredsburrows.com/'], ...last]);
+    const here = [page.querySelector('h1')?.textContent, page.querySelector('link[rel=canonical]')?.getAttribute('href')];
+    assert.deepEqual(crumbs(page), [...links, here].map((crumb, index) => [index + 1, ...crumb]));
+  }
+});
+
+test('the homepage, the list and each post name one blog', () => {
+  const site = fullSite();
+  const { '@type': type, '@id': id, name, url } = jsonLd(html(site, 'blog/index.html')).Blog;
+  assert.deepEqual(jsonLd(html(site, PAGE)).BlogPosting.isPartOf, { '@type': type, '@id': id, name, url });
+  assert.deepEqual(jsonLd(html(site, 'index.html')).WebSite.hasPart, { '@type': type, '@id': id, name, url });
+  assert.equal(jsonLd(html(site, PAGE)).BlogPosting['@id'], jsonLd(html(site, 'blog/index.html')).Blog.blogPost[0]['@id']);
+});
+
 test('building twice changes nothing, and removing posts removes what they made', () => {
   const site = siteWith({});
   const empty = read(site, 'sitemap.xml');
@@ -152,9 +194,12 @@ test('a title and description cannot break out of HTML, JSON-LD or XML', () => {
   assert.equal(page.title, title);
   assert.equal(page.querySelector('h1')?.textContent, title);
   assert.equal(page.querySelector('meta[name=description]')?.getAttribute('content'), description);
-  assert.equal(page.querySelectorAll('script').length, 1);
-  assert.equal(JSON.parse(page.querySelector('script')?.textContent ?? '').headline, title);
-  assert.equal(html(site, 'blog/index.html').querySelector('nav .t')?.textContent, title);
+  const index = html(site, 'blog/index.html');
+  for (const built of [page, index]) assert.equal(built.querySelectorAll('script').length, 1);
+  assert.equal(jsonLd(page).BlogPosting.headline, title);
+  assert.equal(crumbs(page).at(-1)[1], title);
+  assert.equal(jsonLd(index).Blog.blogPost[0].headline, title);
+  assert.equal(index.querySelector('nav .t')?.textContent, title);
   const entry = xml(site, 'blog/feed.xml').querySelector('entry') as Element;
   assert.equal(entry.querySelector('title')?.textContent, title);
   assert.equal(entry.querySelector('summary')?.textContent, description);
