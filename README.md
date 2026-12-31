@@ -222,29 +222,34 @@ engine files the copy under the page.
 
 The jobs are rows in `index.html` and lines in `index.md`. Edit the rows, then
 run `node .github/validate-site.ts`: it prints the lines to paste into
-`index.md`.
+`index.md` and the block for the JSON-LD in the head. Write years as `2024`,
+`2018–2023` or `2025–present`. A new company also needs its own site's address in
+`COMPANY_SITES` in that script.
 
 ### Open source list
 
 The projects are rows in `index.html` and lines in `index.md` and `llms.txt`.
 Edit the rows, then run `node .github/validate-site.ts`: it prints the lines to
-paste into the other two. Describe a project from its repository description, and
-leave star counts out.
+paste into the other two and the nodes for the JSON-LD. Describe a project from
+its repository description, and leave star counts out.
 
 ### Structured data
 
-The homepage carries one JSON-LD block with one `@graph`: the `Person`, the
-`WebSite`, a `ProfilePage` about the person, and a `PresentationDigitalDocument`
-for each slide deck in `talks.ts` (two decks share a title, so tell them apart by
-id). They refer to each other by `@id`
-(`https://jaredsburrows.com/#person` and `/#website`), and CI fails if a
-reference is misspelled or a deck differs from `talks.ts`. A deck's `url` is its
-public Speaker Deck page, which the id does not give away, so add a new deck's
-page to `DECK_PAGES` in `.github/validate-site.ts`. Put only facts the site
-itself states in there; the full name in `alternateName` is the one exception.
-The talks are not `Event`s, which are for events people can still book, and the
-recordings are left out: a `VideoObject` needs an upload date, and none is
-recorded here.
+The homepage carries one JSON-LD block with one `@graph`: the `Person` with the
+jobs, the `WebSite` with the blog it links to, a `ProfilePage` about the person,
+a `SoftwareSourceCode` for each open source row, and a
+`PresentationDigitalDocument` for each slide deck in `talks.ts` (two decks share
+a title, so tell them apart by id). The `ProfilePage`'s `dateModified` is the
+`lastmod` of `/` in `sitemap.xml`: when the page changes, change both. The nodes
+refer to each other by `@id` (`https://jaredsburrows.com/#person` and
+`/#website`), and CI fails if a reference is misspelled or a node differs from
+the page or `talks.ts`. A deck's `url` is its public Speaker Deck page, which
+the id does not give away, so add a new deck's page to `DECK_PAGES` in
+`.github/validate-site.ts`. Put only facts the site itself states in there. The
+exceptions are the full name in `alternateName` and the companies' addresses,
+which only say which company is meant. The talks are not `Event`s, which are for
+events people can still book, and the recordings are left out: a `VideoObject`
+needs an upload date, and none is recorded here.
 
 ### MCP server
 

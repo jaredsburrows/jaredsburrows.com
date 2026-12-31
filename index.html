@@ -106,17 +106,19 @@
     <!-- Schema Meta Data - https://Schema.org/ -->
     <!-- One block, one @graph: the @id values tie the nodes together, and
          validate-site.ts fails if one is misspelled.
-         Person: no worksFor or alumniOf. The Experience list on the page has the
-         employers, with their years, and no school is recorded anywhere in this
-         repo; every field here has to be sourceable from the site, except
-         alternateName, the full name, which is written only here.
+         Every field has to be sourceable from the site. Two are written only
+         here: alternateName, the full name, and the companies' own addresses.
+         Person: worksFor and alumniOf are the Experience rows below, and
+         SoftwareSourceCode the Open source rows. Do not edit those by hand:
+         edit the rows and paste what validate-site.ts prints. alumniOf covers
+         past employers as well as schools; no school is recorded in this repo.
          WebSite: the site name, so search results can show "Jared Burrows"
          instead of the bare domain; it matches og:site_name below. Deliberately
          no potentialAction/SearchAction. Google deprecated the Sitelinks
          Searchbox in Oct 2024 and removed it in Nov 2024, and this site has no
          search endpoint to point one at.
-         ProfilePage: no dateCreated or dateModified, which are optional and
-         recorded nowhere on the page.
+         ProfilePage: dateModified is the lastmod of / in sitemap.xml. No
+         dateCreated, which is optional and recorded nowhere.
          PresentationDigitalDocument: the slide decks of the talks below. Do not
          edit those by hand: edit static/js/talks.ts, build, and paste what
          validate-site.ts prints. Each url is the deck's public page, not the
@@ -135,6 +137,79 @@
             "jobTitle": "Software Engineer",
             "description": "Android and Kotlin engineer with 10+ years building mobile, cross-platform, and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman. I've shipped award-winning apps used by millions. In open source, I maintain a Gradle plugin, an Android app, and a cross-platform template in Kotlin Multiplatform. I've spoken at Droidcon and Gradle Summit.",
             "knowsAbout": ["Android", "Kotlin", "Kotlin Multiplatform", "Java", "Gradle"],
+            "worksFor": {
+              "@type": "Organization",
+              "name": "Adobe",
+              "url": "https://www.adobe.com/"
+            },
+            "alumniOf": [
+              {
+                "@type": "OrganizationRole",
+                "roleName": "Android Consultant",
+                "startDate": "2025",
+                "endDate": "2025",
+                "alumniOf": {
+                  "@type": "Organization",
+                  "name": "NBCUniversal",
+                  "url": "https://www.nbcuniversal.com/"
+                }
+              },
+              {
+                "@type": "OrganizationRole",
+                "roleName": "Android Consultant",
+                "startDate": "2024",
+                "endDate": "2024",
+                "alumniOf": {
+                  "@type": "Organization",
+                  "name": "Nike",
+                  "url": "https://www.nike.com/"
+                }
+              },
+              {
+                "@type": "OrganizationRole",
+                "roleName": "Senior Software Engineer",
+                "startDate": "2018",
+                "endDate": "2023",
+                "alumniOf": {
+                  "@type": "Organization",
+                  "name": "Google",
+                  "url": "https://www.google.com/"
+                }
+              },
+              {
+                "@type": "OrganizationRole",
+                "roleName": "Software Engineer II",
+                "startDate": "2016",
+                "endDate": "2018",
+                "alumniOf": {
+                  "@type": "Organization",
+                  "name": "Microsoft",
+                  "url": "https://www.microsoft.com/"
+                }
+              },
+              {
+                "@type": "OrganizationRole",
+                "roleName": "Software Engineer",
+                "startDate": "2015",
+                "endDate": "2016",
+                "alumniOf": {
+                  "@type": "Organization",
+                  "name": "Yahoo",
+                  "url": "https://www.yahoo.com/"
+                }
+              },
+              {
+                "@type": "OrganizationRole",
+                "roleName": "Software Engineer",
+                "startDate": "2012",
+                "endDate": "2015",
+                "alumniOf": {
+                  "@type": "Organization",
+                  "name": "Northrop Grumman",
+                  "url": "https://www.northropgrumman.com/"
+                }
+              }
+            ],
             "sameAs": [
               "https://burrowsapps.com",
               "https://github.com/jaredsburrows",
@@ -150,14 +225,61 @@
             "name": "Jared Burrows",
             "alternateName": "jaredsburrows",
             "url": "https://jaredsburrows.com/",
-            "publisher": { "@id": "https://jaredsburrows.com/#person" }
+            "publisher": { "@id": "https://jaredsburrows.com/#person" },
+            "hasPart": {
+              "@type": "Blog",
+              "@id": "https://jaredsburrows.com/blog/#blog",
+              "name": "Blog",
+              "url": "https://jaredsburrows.com/blog/"
+            }
           },
           {
             "@type": "ProfilePage",
             "url": "https://jaredsburrows.com/",
             "name": "Jared Burrows — Software Engineer",
+            "dateModified": "2026-12-31T00:00:00+00:00",
             "mainEntity": { "@id": "https://jaredsburrows.com/#person" },
             "isPartOf": { "@id": "https://jaredsburrows.com/#website" }
+          },
+          {
+            "@type": "SoftwareSourceCode",
+            "name": "gradle-license-plugin",
+            "description": "Gradle plugin that generates an HTML license report for your project.",
+            "codeRepository": "https://github.com/jaredsburrows/gradle-license-plugin",
+            "url": "https://github.com/jaredsburrows/gradle-license-plugin",
+            "author": {
+              "@id": "https://jaredsburrows.com/#person"
+            }
+          },
+          {
+            "@type": "SoftwareSourceCode",
+            "name": "android-gif-search",
+            "description": "Android GIF search app built with Jetpack Compose, coroutines, Hilt, and Retrofit.",
+            "codeRepository": "https://github.com/jaredsburrows/android-gif-search",
+            "url": "https://github.com/jaredsburrows/android-gif-search",
+            "author": {
+              "@id": "https://jaredsburrows.com/#person"
+            }
+          },
+          {
+            "@type": "SoftwareSourceCode",
+            "name": "kmp-template",
+            "description": "Kotlin Multiplatform template for Android, iOS, and web (JS and Wasm).",
+            "codeRepository": "https://github.com/jaredsburrows/kmp-template",
+            "url": "https://github.com/jaredsburrows/kmp-template",
+            "author": {
+              "@id": "https://jaredsburrows.com/#person"
+            }
+          },
+          {
+            "@type": "SoftwareSourceCode",
+            "name": "android-gradle-java-app-template",
+            "description": "Java Android app template with Gradle, Robolectric, Espresso, and Mockito.",
+            "codeRepository": "https://github.com/jaredsburrows/android-gradle-java-app-template",
+            "url": "https://github.com/jaredsburrows/android-gradle-java-app-template",
+            "author": {
+              "@id": "https://jaredsburrows.com/#person"
+            }
           },
           {
             "@type": "PresentationDigitalDocument",

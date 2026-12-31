@@ -2139,7 +2139,8 @@ const PROJECT_LINE = 'Gradle plugin that generates an HTML license report for yo
 for (const [name, text] of [['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
   assert.ok(text.includes(PROJECT_LINE), `fixture assumption broken: ${name} no longer describes gradle-license-plugin as ${JSON.stringify(PROJECT_LINE)}`);
   testFiles(`a project reworded in ${name} alone fails the build`,
-    { [name]: text.replace(PROJECT_LINE, 'A Gradle plugin.') },
+    // Not the JSON-LD copy, which comes first in index.html and has its own check.
+    { [name]: text.replace(new RegExp(`(?<!")${PROJECT_LINE}`), 'A Gradle plugin.') },
     1, 'the "## Open source" section is not what index.html lists');
 }
 for (const [name, text] of [['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
@@ -2160,7 +2161,7 @@ for (const description of ['<span class="d">Uses <code>x</code>.</span>', '<span
 }
 // B35: escaped in HTML, plain in the two text files.
 testFiles('an ampersand in a project line is compared unescaped', {
-  'index.html': originalIndexHtml.replace(PROJECT_LINE, 'Licenses &amp; &lt;reports&gt;.'),
+  'index.html': originalIndexHtml.replace(`"${PROJECT_LINE}"`, '"Licenses & <reports>."').replace(PROJECT_LINE, 'Licenses &amp; &lt;reports&gt;.'),
   'index.md': originalIndexMd.replace(PROJECT_LINE, 'Licenses & <reports>.'),
   'llms.txt': originalLlmsTxt.replace(PROJECT_LINE, 'Licenses & <reports>.'),
 }, 0);
@@ -2203,8 +2204,11 @@ for (const [what, item] of [
     1, '8 items in <div class="jobs">, but only 7 can be read');
 }
 testFiles('an ampersand in a job is compared unescaped', {
-  'index.html': originalIndexHtml.replace('Messages, Google Home, and Nest for Android.', 'Messages &amp; Nest.'),
-  'index.md': originalIndexMd.replace('Messages, Google Home, and Nest for Android.', 'Messages & Nest.'),
+  'index.html': originalIndexHtml.replace('Messages, Google Home, and Nest for Android.', 'Messages &amp; Nest.')
+    .replace('<span class="role">Software Engineer II</span>', '<span class="role">R&amp;D Engineer</span>')
+    .replace('"roleName": "Software Engineer II"', '"roleName": "R&D Engineer"'),
+  'index.md': originalIndexMd.replace('Messages, Google Home, and Nest for Android.', 'Messages & Nest.')
+    .replace('Microsoft — Software Engineer II', 'Microsoft — R&D Engineer'),
 }, 0);
 testFiles('the experience list without its role fails the build',
   { 'index.html': originalIndexHtml.replace('<ul role="list">', '<ul>') },
@@ -2212,6 +2216,86 @@ testFiles('the experience list without its role fails the build',
 testFiles('a homepage without the experience section fails the build',
   { 'index.html': originalIndexHtml.replace('<div class="jobs">', '<div>') },
   1, 'index.html has no <div class="jobs"> with rows in it');
+
+// --- The jobs and the projects once more, in the JSON-LD.
+const JOBS_DRIFT = 'the jobs in the JSON-LD Person are not the ones in <div class="jobs">';
+const PROJECTS_DRIFT = 'the projects in the JSON-LD @graph are not the ones in <div class="projects">';
+/** The page with one edit to its JSON-LD, which is parsed and written back. */
+const withGraph = (edit: (graph: any[]) => void, html = originalIndexHtml): string =>
+  html.replace(/(<script type="application\/ld\+json">)([\s\S]*?)(<\/script>)/, (_, open, body, close) => {
+    const data = JSON.parse(body);
+    edit(data['@graph']);
+    return `${open}${JSON.stringify(data)}${close}`;
+  });
+const ofType = (graph: any[], type: string) => graph.find((node) => node['@type'] === type);
+/** One edit to the job rows and to the lines in index.md, which only leaves the JSON-LD behind. */
+const withJob = (rows: [string, string], line: [string, string]) => {
+  assert.ok(originalIndexHtml.includes(rows[0]) && originalIndexMd.includes(line[0]), `fixture assumption broken: no job reads ${line[0]}`);
+  return { 'index.html': originalIndexHtml.replace(...rows), 'index.md': originalIndexMd.replace(...line) };
+};
+
+testFiles('a job whose role changed on the page fails the build and prints the block to paste',
+  withJob(['<span class="role">Software Engineer II</span>', '<span class="role">Senior Engineer</span>'], ['Software Engineer II', 'Senior Engineer']),
+  1, [JOBS_DRIFT, '"roleName": "Senior Engineer"'], JOB_DRIFT);
+testFiles('a job that has ended moves from worksFor to alumniOf', (() => {
+  const site = withJob(['2025–present', '2025–2026'], ['2025–present', '2025–2026']);
+  return {
+    ...site,
+    'index.html': withGraph((graph) => {
+      const person = ofType(graph, 'Person');
+      person.alumniOf.unshift({
+        '@type': 'OrganizationRole', roleName: 'Senior Software Engineer', startDate: '2025', endDate: '2026', alumniOf: person.worksFor,
+      });
+      delete person.worksFor;
+    }, site['index.html']),
+  };
+})(), 0);
+testFiles('two current jobs are both in worksFor', (() => {
+  const site = withJob(['<span class="yrs">2025</span>', '<span class="yrs">2025–present</span>'], ['Consultant, 2025.', 'Consultant, 2025–present.']);
+  return {
+    ...site,
+    'index.html': withGraph((graph) => {
+      const person = ofType(graph, 'Person');
+      person.worksFor = [person.worksFor, person.alumniOf.shift().alumniOf];
+    }, site['index.html']),
+  };
+})(), 0);
+testFiles('years with a hyphen fail the build and say how to write them',
+  withJob(['2018–2023', '2018-2023'], ['2018–2023', '2018-2023']),
+  1, 'the years of the Google job are "2018-2023"', JOBS_DRIFT);
+testFiles('a company with no address recorded fails the build and says where to add it',
+  withJob(['<span class="t">Nike</span>', '<span class="t">Example</span>'], ['- Nike', '- Example']),
+  1, 'COMPANY_SITES has no address for "Example"', JOBS_DRIFT);
+testFiles('a character reference the check does not decode fails the build',
+  withJob(['>Software Engineer II', '>Engineer&rsquo;s Engineer'], ['Software Engineer II', 'Engineer&rsquo;s Engineer']),
+  1, 'a job or project row has &rsquo;');
+
+testFiles('a project reworded everywhere but in the JSON-LD fails the build and prints the nodes to paste',
+  Object.fromEntries([['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]]
+    .map(([name, text]) => [name, text.replace(new RegExp(`(?<!")${PROJECT_LINE}`), 'Licenses.')])),
+  1, [PROJECTS_DRIFT, '"description": "Licenses."'], 'the "## Open source" section');
+testFiles('a project only the JSON-LD lists fails the build',
+  { 'index.html': withGraph((graph) => graph.push({ ...ofType(graph, 'SoftwareSourceCode'), name: 'old-repo' })) },
+  1, PROJECTS_DRIFT);
+
+// --- When the page changed, and the blog it links to.
+testFiles('a lastmod of / moved without the ProfilePage fails the build',
+  { 'sitemap.xml': originalSitemap.replace(/<lastmod>[^<]+/, '<lastmod>2030-01-02T00:00:00+00:00') },
+  1, 'no ProfilePage whose dateModified is "2030-01-02T00:00:00+00:00"');
+testFiles('a sitemap with no lastmod for / fails the build',
+  { 'sitemap.xml': originalSitemap.replace(/\s*<lastmod>[^<]+<\/lastmod>/, '') },
+  1, 'sitemap.xml has no lastmod right after the loc of /');
+const BLOG_ROW = originalIndexHtml.match(/ {8}<a href="\/blog\/">[\s\S]*?<\/a>\n/)?.[0] ?? '';
+assert.ok(BLOG_ROW, 'fixture assumption broken: the homepage has no row that links to /blog/');
+testFiles('a blog named otherwise in the JSON-LD than on the page fails the build',
+  { 'index.html': originalIndexHtml.replace(BLOG_ROW, BLOG_ROW.replace('Blog', 'Writing')) },
+  1, ['no WebSite whose hasPart is', '"name":"Writing"']);
+testFiles('a blog in the JSON-LD that the page does not link to fails the build',
+  { 'index.html': originalIndexHtml.replace(BLOG_ROW, '') },
+  1, 'the page has no row that links to /blog/');
+testFiles('a page with no blog at all needs none in the JSON-LD',
+  { 'index.html': withGraph((graph) => { delete ofType(graph, 'WebSite').hasPart; }, originalIndexHtml.replace(BLOG_ROW, '')) },
+  0);
 
 // --- One spelling per profile, and what the llms.txt index has to reach.
 const LINKEDIN = 'https://www.linkedin.com/in/jaredsburrows';
