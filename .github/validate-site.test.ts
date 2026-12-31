@@ -1093,8 +1093,8 @@ assert.ok(/\n\/\n(?: {2}.+\n)*? {2}Content-Type: text\/html; charset=utf-8\n/.te
   'fixture assumption broken: the _headers "/" rule no longer sets Content-Type: text/html; charset=utf-8');
 assert.ok(originalHeaders.includes(API_INDEX_RULE),
   'fixture assumption broken: _headers no longer has an exact /api/ rule with the charset');
-assert.strictEqual(originalHeaders.split(HTML_CONTENT_TYPE).length - 1, 2,
-  'fixture assumption broken: _headers sets the HTML Content-Type somewhere other than / and /api/');
+assert.strictEqual(originalHeaders.split(HTML_CONTENT_TYPE).length - 1, 4,
+  'fixture assumption broken: _headers sets the HTML Content-Type somewhere other than /, /api/, /blog/ and /blog/2*');
 
 testFiles('dropping the charset Content-Type from the "/" rule fails closed',
   { '_headers': originalHeaders.replace(`  Vary: Accept\n${HTML_CONTENT_TYPE}\n`, '  Vary: Accept\n') },

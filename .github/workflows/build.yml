@@ -52,7 +52,8 @@ jobs:
           cache: npm
 
       # Only devDependencies, and only for checking and testing: typescript and
-      # @types/node type check, jsdom mounts the homepage for the embed test.
+      # @types/node type check, jsdom mounts the homepage for the embed test, and
+      # marked turns the posts into the pages that are committed.
       # Nothing installed here is bundled, served, or deployed -- see
       # .assetsignore, which keeps this directory and the manifests out of the
       # asset upload entirely. jsdom is a lockfile dependency rather than
@@ -83,20 +84,21 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
-      # The one build step in this repo. static/js/*.ts are the sources; the *.js
-      # beside them is what index.html loads and what Cloudflare serves, so the
-      # output is committed. This rebuilds it and fails if the committed copy
-      # disagrees -- otherwise a commit that edited the .ts and forgot to run
-      # `npm run build` would ship the previous JavaScript while the diff looked
+      # The one build command in this repo. static/js/*.ts are the sources; the
+      # *.js beside them is what index.html loads and what Cloudflare serves, so the
+      # output is committed. Likewise posts/*.md is the source of blog/ and of the
+      # /blog/ entries in sitemap.xml. This rebuilds both and fails if a committed
+      # copy disagrees -- otherwise a commit that edited a source and forgot to run
+      # `npm run build` would ship the previous output while the diff looked
       # correct. Checked with `git status --porcelain`, not `git diff`, so a
       # newly emitted file that was never committed is caught too.
-      - name: Build the browser scripts, and prove the committed output matches
+      - name: Build the browser scripts and the blog, and prove the committed output matches
         run: |
           npm run build
-          if [ -n "$(git status --porcelain -- static/js)" ]; then
-            echo "::error::static/js is stale. Run 'npm run build' and commit the result."
-            git status --porcelain -- static/js
-            git --no-pager diff -- static/js
+          if [ -n "$(git status --porcelain -- static/js blog sitemap.xml)" ]; then
+            echo "::error::Generated files are stale. Run 'npm run build' and commit the result."
+            git status --porcelain -- static/js blog sitemap.xml
+            git --no-pager diff -- static/js blog sitemap.xml
             exit 1
           fi
 
@@ -134,6 +136,12 @@ jobs:
       # be described and to answer exactly as src/mcp.mts does.
       - name: Test the WebMCP tools
         run: node --test .github/webmcp.test.mts
+
+      # Writes posts into a scratch site, runs the generator on it and reads the
+      # pages, the feed and the sitemap back. There may be no post in the repo, so
+      # this is also what runs the validator over a site that has a blog.
+      - name: Test the blog generator
+        run: node --test .github/build-blog.test.mts
 
       # `npm run refresh-stats` rewrites two numbers in index.html. Run by hand;
       # only its parsing is checked here, without the network.

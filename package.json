@@ -2,7 +2,7 @@
   "name": "jaredsburrows-com",
   "version": "0.0.0",
   "private": true,
-  "description": "Type checking, CI tests, and one build step: static/js/*.ts compiles to the *.js the browser downloads. Nothing else is compiled or bundled.",
+  "description": "Type checking, CI tests, and one build command: static/js/*.ts compiles to the *.js the browser downloads, and posts/*.md to the pages of the blog. Nothing is bundled.",
   "license": "Apache-2.0",
   "//type": "MUST stay commonjs. .github/validate-*.ts use require(); 'module' here would break all three validators, and they are what gate every deploy. The .mts files are ESM by extension and are unaffected either way.",
   "type": "commonjs",
@@ -10,7 +10,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.browser.json",
+    "build": "tsc -p tsconfig.browser.json && node .github/build-blog.mts",
     "refresh-stats": "node .github/refresh-stats.mts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json --noEmit && tsc -p tsconfig.jsdom.json"
   },
@@ -18,7 +18,8 @@
     "@types/jsdom": "30.0.0",
     "@types/node": "26.6.12",
     "jsdom": "31.3.0",
+    "marked": "18.4.5",
     "typescript": "7.1.2"
   },
-  "//build": "static/js/*.js is GENERATED from the .ts beside it and committed, because Cloudflare serves this directory as-is. Never hand-edit static/js/*.js -- edit the .ts and run `npm run build`. CI fails if the two disagree."
+  "//build": "static/js/*.js is GENERATED from the .ts beside it and committed, because Cloudflare serves this directory as-is. Never hand-edit static/js/*.js -- edit the .ts and run `npm run build`. CI fails if the two disagree. The same goes for blog/ and the /blog/ entries of sitemap.xml, which .github/build-blog.mts writes from posts/*.md."
 }

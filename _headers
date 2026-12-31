@@ -65,6 +65,18 @@
 /api/
   Content-Type: text/html; charset=utf-8
 
+# The blog's index and its posts, whose names start with the year. Not /blog/*,
+# which would also match the feed and join text/html onto its type.
+/blog/
+  Content-Type: text/html; charset=utf-8
+
+/blog/2*
+  Content-Type: text/html; charset=utf-8
+
+# .xml alone infers application/xml.
+/blog/feed.xml
+  Content-Type: application/atom+xml; charset=utf-8
+
 # The markdown copy of the homepage names the homepage as the page to index.
 # Markdown has no <link> element, so the header is the only place to say it. The
 # Worker's markdown answer on / carries this rule's headers, where the line is /
