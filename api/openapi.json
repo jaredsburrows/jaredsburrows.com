@@ -4,7 +4,7 @@
     "title": "jaredsburrows.com Talks API",
     "version": "1.0.0",
     "summary": "Read-only conference talk data for jaredsburrows.com.",
-    "description": "A small read-only API over the talks listed on jaredsburrows.com. It is served as static JSON from Cloudflare's edge, so GET is the only supported method: there is no write surface, no authentication and no rate limiting. The same data drives the Presentations section of the homepage.",
+    "description": "A small read-only API over the talks listed on jaredsburrows.com. It is static JSON on Cloudflare's edge, so use GET. There is no authentication and no rate limiting. The homepage uses the same data for its Presentations section.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -26,7 +26,7 @@
       "get": {
         "operationId": "listTalks",
         "summary": "List every talk",
-        "description": "Returns all talks, newest first. The list is small and unpaginated by design.",
+        "description": "Returns all talks, newest first, in one response.",
         "responses": {
           "200": {
             "description": "The full list of talks.",
@@ -42,8 +42,8 @@
     "/api/health.json": {
       "get": {
         "operationId": "getHealth",
-        "summary": "Availability probe",
-        "description": "Returns a static document. Because this API is static assets on a CDN, a 200 here means the edge is serving the site — it is an availability signal, not a check of downstream dependencies, because there are none.",
+        "summary": "Health check",
+        "description": "Returns a static document. The API is static files on a CDN with no downstream dependencies, so a 200 means the site is being served.",
         "responses": {
           "200": {
             "description": "The site is being served.",
@@ -72,7 +72,7 @@
       },
       "Talk": {
         "type": "object",
-        "description": "One talk. Every talk carries slides, a video, or both.",
+        "description": "One talk. Every talk has slides, a video, or both.",
         "required": ["date", "title", "where"],
         "additionalProperties": false,
         "properties": {
