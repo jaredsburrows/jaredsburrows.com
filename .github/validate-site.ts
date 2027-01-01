@@ -1358,7 +1358,7 @@ const MARKDOWN_TWIN = 'index.md';
 const renderTwinTalk = (talk: Talk): string => [
   `### ${talk.title}`,
   [
-    `${[talk.where, talk.location, talk.date].filter(Boolean).join(', ')}.`,
+    `${[talk.where, talk.location, talk.date].filter(Boolean).join(' — ')}.`,
     [
       ...(talk.link ? [`[Event](${talk.link})`] : []),
       ...(talk.speakerdeck ? [`[Slides](https://speakerdeck.com/player/${talk.speakerdeck})`] : []),
@@ -1551,7 +1551,7 @@ if (projectRows.length === 0) {
 } else if (projectRows.length !== projectLinks) {
   bad(`index.html: ${projectLinks} links in <div class="projects">, but only ${projectRows.length} can be read as a project row. Each is <a href="…"> holding <span class="t">, then <span class="d">, with plain text in both, or index.md and llms.txt cannot be compared to it`);
 } else {
-  for (const [name, separator] of [[MARKDOWN_TWIN, ': '], [LLMS_TXT, ': ']]) {
+  for (const [name, separator] of [[MARKDOWN_TWIN, ' — '], [LLMS_TXT, ': ']]) {
     if (!fs.existsSync(path.join(root, name))) continue;
     const list = projectRows.map((row) => `- [${row.name}](${row.url})${separator}${row.line}`).join('\n');
     if (!read(name).includes(`\n## Open source\n\n${list}\n\n`)) {
@@ -1576,7 +1576,7 @@ if (jobRows.length === 0) {
 } else if (!jobsHtml.includes('<ul role="list">')) {
   bad('index.html: the list in <div class="jobs"> is not <ul role="list">. Its grid rows have no marker, so without the role Safari does not tell VoiceOver it is a list');
 } else if (fs.existsSync(twinPath)) {
-  const list = jobRows.map(([company, role, years, work]) => `- ${company}: ${role}, ${years}. ${work}`).join('\n');
+  const list = jobRows.map(([company, role, years, work]) => `- ${company} — ${role}, ${years}. ${work}`).join('\n');
   if (!read(MARKDOWN_TWIN).includes(`\n## Experience\n\n${list}\n\n`)) {
     bad(`${MARKDOWN_TWIN}: the "## Experience" section is not what index.html lists. An agent would be told about different jobs from the ones on the page. It should be exactly this:\n## Experience\n\n${list}`);
   }
