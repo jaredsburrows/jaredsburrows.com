@@ -1,10 +1,8 @@
 :root {
   color-scheme: light dark;
   --bg: light-dark(#faf9f7, #121211);
-  /* Row backgrounds, in increasing order: rest (--bg), hover, active. Text
-     sitting inside a row must clear 4.5:1 on ALL THREE, not just --bg. The
-     tokens below are fitted to the worst case (--surface-2), which is why
-     --faint is darker/lighter than it looks like it needs to be. */
+  /* Row backgrounds: --bg at rest, then hover and active. Text in a row needs
+     4.5:1 on all three. */
   --surface: light-dark(#efece5, #1c1c1a);
   --surface-2: light-dark(#e9e6de, #201f1e);
   --border: light-dark(#e3e0d9, #262521);
@@ -12,14 +10,13 @@
   --text-2: light-dark(#55524b, #a8a59e);
   /* In a row: 5.87/5.24/4.95 light, 5.22/4.76/4.59 dark. */
   --text-3: light-dark(#64615a, #8a877f);
-  /* Never inside a row, so --bg is the only background it meets. */
+  /* Only used on --bg, never in a row. */
   --text-4: light-dark(#6e6a62, #858279);
   /* In a row: 5.36/4.78/4.52 light, 5.29/4.82/4.65 dark. */
   --faint: light-dark(#6b675e, #8b8880);
   --dot: light-dark(#d5d1c9, #3a3934);
   --link: light-dark(#3f3c36, #c9c6bf);
-  /* The mark that says "link", so it has to be visible itself: 3:1 on --bg,
-     3.26 light and 3.27 dark. */
+  /* 3:1 on --bg: 3.26 light, 3.27 dark. */
   --link-underline: light-dark(#8f8a80, #69665f);
   --avatar-bg: light-dark(#e3e0d9, #2a2a28);
 }
@@ -40,9 +37,8 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-/* Every inline link on the site. The padding moves nothing in running text;
-   where the link is a flex item, as in .meta, it adds 2px to the box, so .meta
-   aligns on the baseline. */
+/* Every inline link. In a flex container the padding makes the box 2px taller,
+   so .meta aligns on the baseline. */
 .meta a,
 .talk-body .talk-meta a,
 footer a,
@@ -54,10 +50,7 @@ footer a,
   border-bottom: 1px solid var(--link-underline);
 }
 
-/* Every inline link except those in the paragraphs of /api/ and of a blog post.
-   Each is 18px tall, and WCAG 2.5.8 asks for 24, so this adds an invisible 4px
-   above and below that a tap lands on. Absolute, so it takes no space and the
-   underline and focus ring stay where they are. */
+/* Extends the tap area to 24px (WCAG 2.5.8) without moving anything. */
 .meta a,
 footer a {
   position: relative;
@@ -70,9 +63,9 @@ footer a::after {
   inset: -4px 0;
 }
 
-/* The same, by padding: these links wrap on a phone, where an absolute box
-   leaves a gap between the lines and turns off the paragraph's text-wrap. The
-   padding is all above the text, because below it would move the underline. */
+/* Padding here, because these links wrap on a phone and an absolute box leaves
+   a gap between the lines. Only on top, because below it would move the
+   underline. */
 .talk-body .talk-meta a {
   padding-top: 9px;
 }
@@ -84,8 +77,7 @@ footer a::after {
   display: flex;
   flex-direction: column;
   gap: 44px;
-  /* border-box already counts the 144px of padding above, so subtracting it
-     again made the page shorter than the viewport rather than filling it. */
+  /* border-box, so this includes the padding. */
   min-height: 100dvh;
   box-sizing: border-box;
 }
@@ -123,9 +115,7 @@ h1 {
   font-size: 16px;
   line-height: 1.6;
   color: var(--text-2);
-  /* 63ch lands on the same 556px column as the nav rows and footer below it.
-     52ch stopped at 463px and left the paragraph visibly narrower than
-     everything under it. Still inside the 45-75ch readable range. */
+  /* As wide as the rows and footer below. */
   max-width: 63ch;
   text-wrap: pretty;
 }
@@ -166,7 +156,6 @@ nav a:hover {
   background: var(--surface);
 }
 
-/* Touch has no hover, so without this a tap gives no feedback at all. */
 nav a:active {
   background: var(--surface-2);
 }
@@ -181,8 +170,6 @@ nav .t,
 nav .d,
 .jobs .d {
   font-size: 14px;
-  /* Wraps to its own full-width row under 560px; normal (~1.15) is too tight
-     for the two descriptions that run to a second line on a 375px screen. */
   line-height: 1.45;
   color: var(--text-3);
   text-wrap: pretty;
@@ -195,13 +182,12 @@ nav .ar,
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
-/* The heading opens this list, as it does the talks below it. */
 .projects nav {
   border-top: 0;
 }
 
-/* Repository names are longer than the 150px title column, so these rows stack
-   the description under the title at every width, as all rows do on a phone. */
+/* Repository names do not fit the 150px column, so the description goes under
+   the title at every width. */
 .projects nav a {
   grid-template-columns: 1fr auto;
   row-gap: 6px;
@@ -216,8 +202,7 @@ nav .ar,
   grid-column: 2;
 }
 
-/* A nav row that is not a link: the same columns and rhythm, no hover. The
-   years take the arrow's place, and the work goes under the role. */
+/* Laid out like a nav row, but not a link, so no hover. */
 .jobs ul {
   margin: 0;
   padding: 0;
@@ -262,14 +247,13 @@ h2 {
   border-bottom: 1px solid var(--border);
 }
 
-/* The heading is structure only; the row inside it sets its own type. */
 .talk h3 {
   margin: 0;
   font: inherit;
 }
 
-/* A span in the markup, which home.js replaces with a button. Everything here
-   applies to both, so the swap moves nothing. */
+/* A span in the markup, which home.js replaces with a button. Styles here apply
+   to both, so nothing moves. */
 .talk-row {
   display: grid;
   grid-template-columns: 76px 1fr auto auto;
@@ -277,7 +261,6 @@ h2 {
   align-items: baseline;
   width: 100%;
   margin: 0;
-  /* Matches nav a: both are rows in a list, and 13px left this one 43px tall. */
   padding: 15px 0;
   background: none;
   border: 0;
@@ -287,8 +270,7 @@ h2 {
   transition: background 0.12s;
 }
 
-/* Only the button looks like a control. The span is a row nothing can open yet,
-   or ever, when scripting is off or home.js did not load. */
+/* Only the button works, so only it looks like a control. */
 button.talk-row {
   cursor: pointer;
 }
@@ -331,21 +313,16 @@ button.talk-row:active {
   transition: grid-template-rows 0.25s ease;
 }
 
-/* The second selector is for a page whose home.js did not load: nothing makes
-   the panels inert there, so Tab reaches the links inside, and focus has to
-   open the panel or it lands on something invisible. A closed panel that
-   home.js controls is inert and cannot hold focus. */
+/* The second selector is for when home.js did not load: Tab can then reach
+   links in a closed panel, so focus opens it. */
 .talk.open .talk-panel,
 .talk-panel:focus-within {
   grid-template-rows: 1fr;
 }
 
-/* With scripting on and home.js missing, nothing would ever open a panel. The
-   rows are spans until home.js runs, so rows still spans after three seconds
-   mean it is not coming: lay every panel open and drop the glyph, as the
-   noscript stylesheet does. An animation, because it is the only clock CSS has.
-   Once home.js makes a row a button the selector stops matching; if it was only
-   late, it reads the hidden glyph and keeps the panels open. */
+/* If the rows are still spans after three seconds, home.js did not load, so
+   open every panel and hide the toggle. If it is only late, it reads the hidden
+   toggle and keeps the panels open. */
 .talk:has(span.talk-row) .talk-panel {
   animation: lay-open 0s 3s forwards;
 }
@@ -407,8 +384,7 @@ span.talk-row .tg {
   overflow: hidden;
   background: var(--surface-2);
   text-decoration: none;
-  /* Not a light-dark() token on purpose: the caption always sits on the dark
-     gradient below, so it stays light in both themes. */
+  /* The caption is always on the dark gradient below, in both themes. */
   color: #e8e6e1;
 }
 
@@ -439,10 +415,8 @@ span.talk-row .tg {
 footer {
   display: flex;
   flex-wrap: wrap;
-  /* space-between rather than margin-left: auto on .yr. Once the two halves
-     wrap onto separate lines the auto margin still pushes the year to the right
-     edge of its own line, which reads as a stray right-aligned scrap;
-     space-between leaves a lone item at the line start. */
+  /* Not margin-left: auto on .yr, which would keep the year on the right after
+     it wraps. */
   justify-content: space-between;
   gap: 18px;
   font-size: 13px;
@@ -451,10 +425,7 @@ footer {
 }
 
 @media (max-width: 560px) {
-  /* The row needs 517px and a 375px phone gives it 311px, so it wrapped
-     mid-list and left a separator dangling at the end of a line: "email me ·
-     506 followers on GitHub ·". One item per line, and there is nothing for a
-     separator to fall between. */
+  /* The items do not fit on one line, so each gets its own. */
   .meta {
     flex-direction: column;
     align-items: flex-start;
@@ -510,21 +481,16 @@ footer {
     margin-left: 0;
   }
 
-  /* The text starts at the edge here, and this box clips: 4px of room on each
-     side for the focus ring, with the text left where it was. */
+  /* This box clips, so leave 4px on each side for the focus ring. */
   .talk-inner {
     margin: 0 -4px;
     padding: 0 4px;
   }
 
-  /* Speaker Deck's title bar and buttons keep their size however small the
-     frame is, and at 16:9 on a phone they cover half the slide. The player
-     centers the slide, so 66px above and below it (the height the buttons take)
-     leaves the slide clear. 64px is .wrap's side padding. The player is
-     transparent there and its labels are white, hence a dark background in both
-     themes. color-scheme matches the player, which is light only: in a dark
-     page the browser would otherwise paint its canvas opaque white over that
-     background. */
+  /* At 16:9 the Speaker Deck controls cover half the slide on a phone. They
+     take 66px above and below it; 64px is the side padding of .wrap. The player
+     is transparent there with white labels, so the background is dark. It is
+     light only, and without color-scheme a dark page would paint it white. */
   .talk-body iframe[src^='https://speakerdeck.com/'] {
     aspect-ratio: auto;
     height: calc((100vw - 64px) * 9 / 16 + 132px);

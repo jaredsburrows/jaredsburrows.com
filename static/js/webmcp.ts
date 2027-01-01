@@ -1,32 +1,21 @@
 (() => {
   'use strict';
 
-  // WebMCP: registers this page's tools with the browser, so an agent driving
-  // the tab can ask for the talks instead of scraping an accordion.
+  // Registers the talks as tools for an agent in the browser.
   // https://webmachinelearning.github.io/webmcp/
   //
-  // They are the same two tools the MCP server at /mcp exposes — same names,
-  // descriptions, schemas and answers — answered here from window.TALKS, which
-  // the page has already loaded, so calling one costs no request and no Worker
-  // invocation. src/mcp.mts cannot be imported: these are classic scripts with
-  // no bundler, and that module runs on the edge. So the definitions are written
-  // twice, and .github/webmcp.test.mts mounts this page and compares what it
-  // registers, and what each tool answers, against that module. Change a tool
-  // there and that test names what to change here.
+  // The tools repeat those in src/mcp.mts, which a classic script cannot
+  // import. .github/webmcp.test.mts checks that both match.
   //
-  // This file is the SOURCE. The browser is served static/js/webmcp.js, emitted
-  // from here by `npm run build` and committed alongside.
+  // Source of static/js/webmcp.js, which `npm run build` writes. Never edit the
+  // .js.
 
-  // `document.modelContext` is where the specification puts the API. Chrome's
-  // earlier builds had it on `navigator`, and the scanners that look for these
-  // tools still check both.
+  // Early Chrome builds had it on navigator.
   const modelContext = document.modelContext ?? navigator.modelContext;
   if (!modelContext) return;
 
-  // In the order talks.js lists them, which is the order api/talks.json — and
-  // so the MCP server — returns them in. No talks means talks.js did not load;
-  // a tool answering "there are none" would then be a wrong answer rather than
-  // a missing one, so nothing is registered.
+  // No talks means talks.js did not load. Register nothing, rather than a tool
+  // that says there are none.
   const talks = window.TALKS ?? [];
   if (!talks.length) return;
 
@@ -52,8 +41,7 @@
     ...(talk.youtube ? { video: `https://www.youtube.com/watch?v=${talk.youtube}` } : {}),
   });
 
-  // Both tools only read, and say so: the hint lets an agent call them without
-  // stopping to ask.
+  // Lets an agent call the tools without asking.
   const annotations = { readOnlyHint: true };
 
   const tools: ModelContextTool[] = [
@@ -90,9 +78,8 @@
       execute: async ({ id }) => {
         const wanted = String(id ?? '');
         const talk = talks.find((candidate) => talkId(candidate) === wanted);
-        // Returned, not thrown. A rejected execute reaches the agent as a bare
-        // "OperationError" with the reason stripped, and the reason — which ids
-        // do exist — is the useful part.
+        // Returned, not thrown: a rejected execute reaches the agent without
+        // its message.
         if (!talk) {
           return { error: `No talk with id ${JSON.stringify(wanted)}. Valid ids: ${talks.map(talkId).join(', ')}.` };
         }
@@ -101,20 +88,14 @@
     },
   ];
 
-  // No AbortSignal is passed: the tools are valid for as long as the page is,
-  // and the browser drops them with the document.
-  //
-  // A browser may refuse a registration — the "tools" permissions policy, a
-  // name already taken — by rejecting the promise, and the earlier builds threw
-  // instead and returned nothing. Either way it is the agent's loss, not the
-  // reader's: the page must not surface an error for a feature it does not
-  // need, so both are caught here.
+  // A browser may refuse a tool by rejecting the promise, or by throwing in
+  // early Chrome builds. Neither should show as an error on the page.
   for (const tool of tools) {
     (async () => {
       try {
         await modelContext.registerTool(tool);
       } catch {
-        // No tools for this agent; the page is unaffected.
+        // the page works without the tools
       }
     })();
   }

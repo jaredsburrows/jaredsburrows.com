@@ -1,6 +1,6 @@
-# Consumed by Cloudflare (not served). Every rule here fires ahead of asset
-# serving. First, real 301s for pre-redesign talk URLs: no file needs to exist
-# behind them.
+# Read by Cloudflare, not served. These rules run before assets are served.
+#
+# Old talk URLs.
 /presentations / 301
 /presentations/ / 301
 /make-your-build-great-again / 301
@@ -10,12 +10,8 @@
 /the-road-to-single-dex-sf / 301
 /the-road-to-single-dex-sf/ / 301
 
-# The asset router redirects these on its own (html_handling:
-# auto-trailing-slash), but with a 307, which tells a crawler the move is
-# temporary and to keep the old URL. They are permanent: each is another
-# spelling of the canonical URL it points at — the file behind it, that file
-# without .html, or the page without its trailing slash. A rule here fires
-# before the router's own redirect does.
+# Cloudflare redirects these by itself, but with a temporary 307. They are
+# permanent.
 /index.html / 301
 /index / 301
 /api/index.html /api/ 301
@@ -25,14 +21,12 @@
 /blog/index /blog/ 301
 /blog /blog/ 301
 
-# The not-found page has one address, /404, which the Worker answers with a
-# 404. These are the router's other two spellings of it.
+# The Worker answers /404 with a 404. These are the other spellings of it.
 /404.html /404 301
 /404/ /404 301
 
 # The first post was briefly live under this date.
 /blog/2027-01-05-ten-years-of-a-gradle-plugin /blog/2026-12-31-ten-years-of-a-gradle-plugin 301
 
-# Every post's file name redirects to its URL too. Last, because Cloudflare
-# matches the exact rules first, /blog/index.html among them.
+# Keep this last: /blog/index.html must match its exact rule first.
 /blog/*.html /blog/:splat 301

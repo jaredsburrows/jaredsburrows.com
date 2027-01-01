@@ -1,23 +1,15 @@
 (() => {
   'use strict';
 
-  // `as HTMLElement` below is a type assertion, not code: it compiles to
-  // nothing. Each one marks a lookup whose element index.html is required to
-  // contain -- validate-site.ts is what holds that end of the contract. They
-  // are assertions rather than runtime guards so this file behaves exactly as
-  // it did before it was type checked.
-  //
-  // This file is the SOURCE. The browser is served static/js/home.js, emitted
-  // from here by `npm run build` and committed alongside; CI rebuilds and
-  // diffs to prove the two agree.
+  // Source of static/js/home.js, which `npm run build` writes. Never edit the
+  // .js. validate-site.ts checks that index.html has the elements cast to
+  // HTMLElement below.
 
-  // © year — auto-updates the digits only; the wording lives in the HTML.
+  // Only the digits. The wording is in the HTML.
   (document.getElementById('year') as HTMLElement).textContent = `${new Date().getFullYear()}`;
 
-  // Live stats (fall back to baked-in text when offline/rate-limited).
-  // The baked-in numbers are a snapshot that `npm run refresh-stats` retakes
-  // when someone runs it, so they drift, and this swap is visible whenever they
-  // have. The <head> preconnect hints exist to make it land sooner.
+  // Live counts. index.html has a snapshot, which `npm run refresh-stats`
+  // updates, for when a request fails.
   (async () => {
     try {
       const response = await fetch('https://api.github.com/users/jaredsburrows');
@@ -28,7 +20,7 @@
           `${followers.toLocaleString('en-US')} followers on GitHub`;
       }
     } catch {
-      // keep baked-in count
+      // keep the count in the HTML
     }
   })();
 
@@ -43,26 +35,17 @@
           `${reputation.toLocaleString('en-US')} rep on Stack Overflow`;
       }
     } catch {
-      // keep baked-in value
+      // keep the value in the HTML
     }
   })();
 
-  // Talks — the rows are already in index.html, where a reader without
-  // JavaScript and a crawler that runs none both find them; validate-site.ts
-  // holds that markup to talks.ts. Nothing here builds a row or reads
-  // window.TALKS. This only makes the rows an accordion: each expands in place,
-  // and its slide/video embeds are built on first expand from the ids the
-  // markup carries.
+  // Makes the talk rows in index.html an accordion. The slides and video load
+  // when a row is first opened.
 
-  // YouTube and Speaker Deck refuse to be framed by a page with a null
-  // referer, which is what file:// sends — so local previews get thumbnail
-  // links instead of iframes.
+  // YouTube and Speaker Deck refuse to load in a file:// page, which sends no
+  // referer, so local previews link to them instead.
   const LOCAL = window.location.protocol === 'file:';
 
-  /**
-   * Returns the concrete element type, which is what lets callers below set
-   * `.src`, `.type` and `.href` without an assertion.
-   */
   const el = <K extends keyof HTMLElementTagNameMap>(
     tag: K,
     className = '',
@@ -74,25 +57,17 @@
     return node;
   };
 
-  /** @param allow Permissions delegated to the frame, per provider. */
+  /** @param allow Permissions the player gets. */
   const embed = (src: string, title: string, allow: string): HTMLIFrameElement => {
     const frame = el('iframe');
     frame.src = src;
     frame.title = title;
     frame.setAttribute('loading', 'lazy');
-    // Least privilege, per provider: callers delegate only the capabilities
-    // their player uses, so the slide deck gets no EME (a Widevine
-    // device-identifier surface) or picture-in-picture. Not a live hole —
-    // `allow` can only hand a frame permissions this document already holds.
-    // Both players use fullscreen, so both lists keep it. `allowfullscreen` is
-    // not set: `allow` wins over it, and Chrome logs a warning for the pair.
+    // Only what each player uses. Do not add `allowfullscreen`: `allow` wins
+    // over it, and Chrome warns when a frame has both.
     frame.setAttribute('allow', allow);
-    // Not redundant with the _headers Referrer-Policy: that one belongs to the
-    // document, and a Cloudflare zone rule rewrote it to same-origin in
-    // September 2026, stripping the referer cross-origin and leaving YouTube's
-    // player at Error 153. The rule is fixed, but the attribute pins the policy
-    // to the frames themselves, so no later change to the document policy — a
-    // zone setting, a _headers edit — can take their referer away again.
+    // YouTube fails with Error 153 when it gets no referer. Set on the frame
+    // too, so a change to the document's policy cannot break the videos.
     frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     return frame;
   };
@@ -133,7 +108,6 @@
     }
   };
 
-  /** Everything that says whether a talk is open, kept in step. */
   const setOpen = (item: HTMLElement, open: boolean) => {
     item.classList.toggle('open', open);
     (item.querySelector('.talk-row') as HTMLElement).setAttribute('aria-expanded', String(open));
@@ -148,28 +122,20 @@
     const body = item.querySelector('.talk-body') as HTMLElement;
     const toggle = plain.querySelector('.tg') as HTMLElement;
 
-    // Closed, unless this script is so late that the reader is already in
-    // there: home.css lays the talks open after three seconds without it (the
-    // hidden glyph says so), and focus opens a panel sooner. Closing one then
-    // would move the page under them. Read before the button goes in, which
-    // ends both. The embeds still wait for a click.
+    // Start closed, unless home.css already opened the talks because this
+    // script was late (the toggle is then hidden), or the focus is in the
+    // panel. Must be read before the row becomes a button, which ends both.
     const startsOpen = getComputedStyle(toggle).visibility === 'hidden' || panel.contains(document.activeElement);
 
-    // The row is a span in the markup: until this script wires it nothing can
-    // open it, and a button that does nothing should not be announced or be a
-    // tab stop. The children move over as they are, so the row looks the same.
+    // A button only once it works. The markup has a span.
     const row = el('button', 'talk-row');
     row.type = 'button';
     row.append(...plain.childNodes);
     plain.replaceWith(row);
 
-    // All of this is set here rather than written in the markup, because it
-    // is only true once this script is running: without it nothing can expand
-    // a row, and index.html lays every panel open instead. aria-controls tells
-    // assistive technology which element the row expands, and the id it points
-    // at exists for nothing else. The collapse itself is visual-only (0fr rows
-    // + overflow hidden), so inert is what keeps the hidden links and iframes
-    // out of the tab order and accessibility tree.
+    // Set here because it is only true once this script runs. A closed panel is
+    // only hidden visually, so inert keeps its links out of the tab order and
+    // the accessibility tree.
     panel.id = `talk-panel-${index + 1}`;
     row.setAttribute('aria-controls', panel.id);
     setOpen(item, startsOpen);
@@ -179,7 +145,7 @@
       const open = !item.classList.contains('open');
       setOpen(item, open);
       if (!open) return;
-      // accordion: close any other open talk
+      // close any other open talk
       for (const other of list.querySelectorAll<HTMLElement>('.talk.open')) {
         if (other !== item) setOpen(other, false);
       }

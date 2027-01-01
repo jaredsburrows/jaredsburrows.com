@@ -4,7 +4,7 @@
   "private": true,
   "description": "Type checking, CI tests, and one build command: static/js/*.ts compiles to the *.js the browser downloads, and posts/*.md to the pages of the blog. Nothing is bundled.",
   "license": "Apache-2.0",
-  "//type": "MUST stay commonjs. .github/validate-*.ts use require(); 'module' here would break all three validators, and they are what gate every deploy. The .mts files are ESM by extension and are unaffected either way.",
+  "//type": "Must stay commonjs: .github/validate-*.ts use require().",
   "type": "commonjs",
   "engines": {
     "node": ">=24"
@@ -21,5 +21,5 @@
     "marked": "18.4.5",
     "typescript": "7.1.2"
   },
-  "//build": "static/js/*.js is GENERATED from the .ts beside it and committed, because Cloudflare serves this directory as-is. Never hand-edit static/js/*.js -- edit the .ts and run `npm run build`. CI fails if the two disagree. The same goes for blog/ and the /blog/ entries of sitemap.xml, which .github/build-blog.mts writes from posts/*.md."
+  "//build": "Never edit static/js/*.js, blog/ or the /blog/ entries of sitemap.xml by hand. Edit static/js/*.ts or posts/*.md, run `npm run build`, and commit the output. CI checks that they match."
 }
