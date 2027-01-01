@@ -28,7 +28,7 @@ const root = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '..'
 const SITE = 'https://jaredsburrows.com';
 const BLOG = `${SITE}/blog/`;
 const FEED = `${BLOG}feed.xml`;
-const BLOG_TITLE = 'Blog — jaredsburrows.com';
+const BLOG_TITLE = 'Blog | jaredsburrows.com';
 const BLOG_DESCRIPTION = 'Posts by Jared Burrows about Android, Kotlin, and building software.';
 // The same limit validate-site.ts holds every page to.
 const DESCRIPTION_LIMIT = 160;
@@ -162,7 +162,7 @@ const page = ({ title, description, url, type, head = '', trail = '', foot = '',
 }): string => {
   const [t, d] = [escape(title), escape(description)];
   const image = `${SITE}/static/image/social-card.jpg`;
-  const imageAlt = 'Jared Burrows, Software Engineer — portrait beside the name and jaredsburrows.com';
+  const imageAlt = 'Jared Burrows, Software Engineer. Portrait beside the name and jaredsburrows.com';
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -258,7 +258,7 @@ const postPage = ({ url, title, description, date, updated, html }: Post): strin
               <span class="dot">·</span>
               <span>updated ${timeElement(updated)}</span>`;
   // A search result cuts a title at about 60 characters.
-  const withSite = `${title} — jaredsburrows.com`;
+  const withSite = `${title} | jaredsburrows.com`;
   // The body is not indented: spaces inside a pre would show.
   return page({
     title: [...withSite].length > 60 ? title : withSite,
