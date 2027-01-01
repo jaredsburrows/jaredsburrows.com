@@ -1,4 +1,3 @@
-// Unit tests for refresh-stats.mts. Nothing here touches the network.
 // Run: node --test .github/refresh-stats.test.mts
 
 import { test } from 'node:test';
@@ -22,7 +21,7 @@ test('fetchStats reads one count from each API', async () => {
     { followers: 512, reputation: 56001 });
 });
 
-// Any of these let through would bake "undefined" or 0 into the page.
+// Otherwise "undefined" or 0 would end up on the page.
 test('fetchStats throws rather than return a count it did not get', async () => {
   const good = { items: [{ reputation: 56001 }] };
   await assert.rejects(fetchStats(answering(403, good)), /api\.github\.com.* answered 403/);

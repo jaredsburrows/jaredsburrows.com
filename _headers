@@ -1,14 +1,12 @@
-# Consumed by Cloudflare (not served); index.html mirrors the CSP as a meta tag
-# so local previews get it too (`python3 -m http.server`, file://), and
-# validate-site.ts holds the two in sync, except that script-src here lists the
-# hash of each inline script and the meta tag cannot (index.html says why). The
-# hashes are of our own inline scripts and styles; edit one and the validator
-# prints the new value. The Worker adds a nonce to script-src on /, /api/ and
-# /404 for the script Cloudflare injects (src/worker.mts). Never write a nonce in
-# this file: a constant one is readable by whoever it is meant to keep out.
+# Read by Cloudflare, not served. index.html repeats the CSP in a meta tag for
+# local previews, with a looser script-src. The hashes are of our own inline
+# scripts and styles; after editing one, run validate-site.ts for the new value.
 #
-# Never set a header on /* that another matching rule also sets — values from all
-# matching rules join.
+# The Worker adds a nonce for the script Cloudflare injects (src/worker.mts).
+# Never write a nonce here: anyone could read it.
+#
+# When several rules match a path and set the same header, Cloudflare joins the
+# values. Never set a header on /* that another matching rule also sets.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
@@ -16,10 +14,9 @@
   Cross-Origin-Opener-Policy: same-origin
   Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-M5P+o7FL7AoMPPCixVmJ59btmgVWkwGKGHsC8qNFmng=' 'sha256-UUxVTNUd/6QNXQcRqkUAa4EhWgNAKoExVj2y8KgTvys=' https://static.cloudflareinsights.com https://*.googletagmanager.com; style-src 'self' 'sha256-BOdApj1rLJ35etdWkVeqb73T5scRBMFzC5n/meeVRSc=' 'sha256-xrQoiFKbHaVHeyg6V5ZmEx2WzANiL6K2qm/dmvpfpbE='; img-src 'self' https://*.googletagmanager.com https://*.google-analytics.com https://img.youtube.com https://speakerd.s3.amazonaws.com; connect-src 'self' https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://stats.g.doubleclick.net https://www.google.com https://cloudflareinsights.com https://api.github.com https://api.stackexchange.com; frame-src https://*.googletagmanager.com https://www.youtube-nocookie.com https://speakerdeck.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
-# Without these rules everything is served max-age=0 and revalidated on every
-# page view. URLs are unversioned, so code TTLs stay short (changes converge
-# within the hour); images and icons change rarely and can wait a month —
-# renaming the file busts it early.
+# Without these, every file is revalidated on each page view. URLs have no
+# version, so CSS and JS get an hour. Images rarely change and get 30 days;
+# rename the file to replace one sooner.
 /static/css/*
   Cache-Control: public, max-age=3600
 
@@ -35,26 +32,13 @@
 /apple-touch-icon.png
   Cache-Control: public, max-age=2592000
 
-# Homepage-only preload hints: Cloudflare turns these into 103 Early Hints when
-# that zone setting is on, and browsers honor them from the response headers
-# either way — both start the fetch before HTML parsing.
+# Cloudflare can send the preload Links as 103 Early Hints.
 #
-# Vary: Accept because / has two representations: src/worker.mjs answers
-# Accept: text/markdown with /index.md and every other request with this HTML.
-# The Worker sets the same header on the responses it builds. Keeping it here
-# means / keeps varying if the Worker is ever rolled back. It is
-# the only Vary in the file, so nothing joins with it, and the Worker appends to
-# an existing value rather than repeating it.
+# Vary because src/worker.mts answers / with /index.md when the request accepts
+# text/markdown.
 #
-# Content-Type because the inferred one is a bare text/html with no charset.
-# The pages declare <meta charset="utf-8"> early enough that decoding is already
-# deterministic, but the header is what a client reads first. As with the
-# api-catalog below, an explicit Content-Type replaces the inferred type rather
-# than joining with it. It reaches / through the Worker's HTML branch, which
-# copies the asset router's headers; the markdown branch fetches /index.md,
-# which this exact rule does not match, and states its own type. /api/ gets the
-# same line for the same reason. 404.html cannot be targeted by path and keeps
-# relying on its meta tag.
+# Content-Type because the inferred type has no charset. An explicit
+# Content-Type replaces the inferred one instead of joining with it.
 /
   Link: </static/css/home.css>; rel=preload; as=style
   Link: </static/image/avatar.webp>; rel=preload; as=image
@@ -65,51 +49,38 @@
 /api/
   Content-Type: text/html; charset=utf-8
 
-# The blog's index and its posts, whose names start with the year. Not /blog/*,
-# which would also match the feed and join text/html onto its type.
+# Not /blog/*, which would also match the feed and join text/html onto its type.
+# Post names start with the year.
 /blog/
   Content-Type: text/html; charset=utf-8
 
 /blog/2*
   Content-Type: text/html; charset=utf-8
 
-# .xml alone infers application/xml.
+# Otherwise .xml is served as application/xml.
 /blog/feed.xml
   Content-Type: application/atom+xml; charset=utf-8
 
-# The markdown copy of the homepage names the homepage as the page to index.
-# Markdown has no <link> element, so the header is the only place to say it. The
-# Worker's markdown answer on / carries this rule's headers, where the line is /
-# naming itself; the preload Links above are the HTML page's and stay off it.
+# Markdown has no <link> element, so the canonical URL goes in a header. The
+# Worker sends this rule's headers with its markdown answer on / too.
 /index.md
   Link: <https://jaredsburrows.com/>; rel="canonical"
 
-# Talk data and its OpenAPI description change about as often as the talks do,
-# so they get the same one-hour TTL as the other unversioned code assets.
-#
-# Allow because these files answer GET and HEAD and nothing else, and a 405 has
-# to say which methods would have worked (RFC 9110, section 15.5.6). The asset
-# router sends the 405 itself without the header, but applies this file to it.
-# On a 200 the header is allowed and states the same fact.
+# One hour, like the other unversioned files. A 405 must say which methods work
+# (RFC 9110, section 15.5.6), and Cloudflare's does not by itself.
 /api/*
   Cache-Control: public, max-age=3600
   Allow: GET, HEAD
 
-# The JSON is public and read-only, so a page on any origin may read it. One
-# exact path per file rather than /api/*, which would cover the HTML page too.
+# Any origin may read the JSON. Exact paths, because /api/* also matches the
+# HTML page.
 /api/talks.json
   Access-Control-Allow-Origin: *
 
 /api/health.json
   Access-Control-Allow-Origin: *
 
-# Media types for the RFC 9727 catalog and the description it points at.
-# Unlike two _headers rules setting one header, an explicit Content-Type
-# replaces the type Cloudflare infers from the file extension instead of
-# joining with it (checked against `wrangler dev`) — which is what lets the
-# extensionless well-known URI be served as a linkset at all. The profile
-# parameter is the RFC's own SHOULD: it marks this linkset as an API catalog
-# rather than just any link set.
+# The profile parameter marks the linkset as an API catalog (RFC 9727).
 /.well-known/api-catalog
   Content-Type: application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"
 
@@ -117,46 +88,27 @@
   Content-Type: application/openapi+json;version=3.1
   Access-Control-Allow-Origin: *
 
-# ARD manifest, dual-published at both well-known paths. Access-Control-Allow-
-# Origin is what the scanner's SKILL.md asks for: the server-side scan does not
-# need it, but a browser-based agent reading the manifest from another origin
-# does. No Content-Type rule here — unlike the extensionless api-catalog above,
-# these end in .json and Cloudflare infers application/json from the extension.
-# Exact paths, no globs: /* also matches them, so this file may only add a
-# header /* does not already set, or the two values would comma-join.
+# The ARD manifest, at both of its well-known paths. CORS lets a browser-based
+# agent read it from another origin.
 /.well-known/ai-catalog.json
   Access-Control-Allow-Origin: *
 
 /.well-known/ard.json
   Access-Control-Allow-Origin: *
 
-# Agent Skills discovery index and the SKILL.md it lists (Agent Skills Discovery
-# RFC v0.2.0). No Content-Type rule: .json and .md infer application/json and
-# text/markdown, which are the types the RFC asks for. Access-Control-Allow-
-# Origin is the RFC's SHOULD for browser-based clients, and /* does not set it,
-# so nothing joins. No Cache-Control either, on purpose: the index carries a
-# SHA-256 of the SKILL.md and a client must reject a skill whose bytes do not
-# match it, so two files on separate TTLs could be held across a deploy as an
-# old index beside a new skill. Left revalidating, the pair always comes from
-# one deploy.
+# Agent Skills index and the SKILL.md it lists. Do not add a Cache-Control: the
+# index has a SHA-256 of SKILL.md, and separate TTLs could pair an old index
+# with a new skill.
 /.well-known/agent-skills/*
   Access-Control-Allow-Origin: *
 
-# A2A Agent Card (A2A 1.0, section 8.2). No Content-Type rule: .json infers
-# application/json, and the spec names no other type for the card. The spec's
-# SHOULD is a Cache-Control with max-age, and the one-hour TTL the other JSON
-# here gets is short enough that a card and the /a2a code it describes converge
-# within the hour of a deploy. Access-Control-Allow-Origin for browser-based
-# agents. /* sets neither header, so nothing joins.
+# A2A Agent Card (A2A 1.0, section 8.2). The spec asks for a max-age.
 /.well-known/agent-card.json
   Cache-Control: public, max-age=3600
   Access-Control-Allow-Origin: *
 
-# OAuth metadata: RFC 9728 for the resource, RFC 8414 for the authorization
-# server. Neither well-known path has an extension, so like the api-catalog
-# above Cloudflare infers no type for them at all, and both RFCs make
-# application/json a MUST — these rules are the only thing that sets it.
-# Access-Control-Allow-Origin so a browser-based agent can read them.
+# OAuth metadata (RFC 9728 and RFC 8414). Both require application/json, and
+# Cloudflare infers no type for a path with no extension.
 /.well-known/oauth-protected-resource
   Content-Type: application/json
   Access-Control-Allow-Origin: *
@@ -165,18 +117,10 @@
   Content-Type: application/json
   Access-Control-Allow-Origin: *
 
-# MCP server card, published at three paths. /mcp/server-card is the location
-# SEP-2127 reserves (<streamable-http-url>/server-card); the two .well-known
-# copies are what today's scanners probe, and SEP-2127 explicitly declined to
-# put the card there. Byte-identical, with validate-site.js keeping them so.
-#
-# The canonical path has no extension, so Cloudflare infers no type at all —
-# measured under `wrangler dev`, the response arrives with no Content-Type
-# whatsoever. That makes this rule load-bearing rather than cosmetic, and it
-# fails open (no type) rather than closed. Access-Control-Allow-Origin is a
-# MUST for hosted card endpoints, so browser agents can read them cross-origin.
-# Exact paths, no globs: /* also matches these, so these rules may only add
-# headers /* does not already set, or the two values would comma-join.
+# The MCP server card, at the path SEP-2127 reserves and at the two .well-known
+# paths scanners check. validate-site.ts keeps the three identical.
+# /mcp/server-card has no extension, so it gets no type without this rule. The
+# spec requires the CORS header.
 /mcp/server-card
   Content-Type: application/mcp-server-card+json
   Access-Control-Allow-Origin: *

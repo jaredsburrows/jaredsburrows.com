@@ -1,5 +1,4 @@
-// Shared by build-blog.mts, which writes width and height on each image in a
-// post, and validate-site.ts, which measures the link-preview image.
+// Used by build-blog.mts and validate-site.ts.
 
 import fs from 'node:fs';
 
@@ -10,8 +9,8 @@ export const imageSize = (file: string): { width: number, height: number } | und
   if (data.length >= 24 && data.readUInt32BE(0) === 0x89504e47) {
     return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
   }
-  // JPEG: a run of length-prefixed segments. The frame header (SOF0-SOF15,
-  // less the three codes in that range that are not frames) carries the size.
+  // JPEG: segments with a length. The size is in the frame header, SOF0 to
+  // SOF15 except the three codes that are not frames.
   if (data.length >= 4 && data.readUInt16BE(0) === 0xffd8) {
     let offset = 2;
     while (offset + 9 <= data.length && data[offset] === 0xff) {

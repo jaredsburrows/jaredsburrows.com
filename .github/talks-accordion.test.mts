@@ -1,23 +1,6 @@
-// Behavioral invariant: the talks are in the page before any script runs, and
-// home.js turns the rows that are already there into an accordion.
-//
-// Until this file existed the list was built in the browser: index.html shipped
-// an empty <div id="talks-list">, and a reader without JavaScript — or a
-// crawler that runs none — was told the list was empty. The rows are markup
-// now, and validate-site.ts holds that markup to static/js/talks.js byte for
-// byte. What a byte comparison cannot say is whether the page WORKS, in either
-// of the two states it has to work in, so this file reads the DOM instead:
-//
-// - Scripting off. jsdom parses <noscript> the way a browser with scripting
-//   disabled does, so the page is mounted with no scripts at all and every
-//   talk has to be readable there: its title, date, venue, abstract and links,
-//   with nothing collapsed and nothing claiming to be expandable.
-// - Scripting on. The real scripts run, and the rows have to behave as the
-//   accordion always has — closed until asked, one open at a time, embeds
-//   built once on first open — with talks.js no longer in the loop at all.
-//
-// The mount is its own, like the two beside it: each was hardened against a
-// different list of defeats, and sharing one would put all of them in play.
+// Checks the talks on the homepage with scripting off, when every talk must be
+// readable, and with the real scripts running, when home.js makes the rows an
+// accordion.
 //
 // Run: npm ci && npm run build && node --test .github/talks-accordion.test.mts
 
@@ -38,10 +21,8 @@ const read = (name: string) => fs.readFileSync(path.join(root, name), 'utf8');
 
 const SITE_ORIGIN = 'https://jaredsburrows.com';
 
-// api/talks.json rather than talks.js: it is plain data, and validate-site.ts
-// already fails the build if the two are not deep-equal. The page lists talks
-// newest first; the stable sort keeps same-day talks in file order, as the
-// validator's renderer does.
+// Plain data, which validate-site.ts keeps equal to talks.js. The stable sort
+// keeps same-day talks in file order, as on the page.
 const talks: Talk[] = JSON.parse(read('api/talks.json')).talks;
 const newestFirst = [...talks].sort((a, b) => b.date.localeCompare(a.date));
 assert.ok(newestFirst.length > 0, 'api/talks.json lists no talks, so every test below would pass over nothing');
@@ -51,13 +32,8 @@ const expectedEmbeds = (talk: Talk) => [
   ...(talk.speakerdeck ? [`${talk.title} (slides)`] : []),
 ];
 
-// What a screen reader announces for a row, near enough: the text of its
-// subtree in document order, minus anything aria-hidden, with runs of
-// whitespace read as one space. jsdom computes no accessible names, and the
-// two defects this stands in for are both visible at this level — the parts
-// running together ("Nov 2017The Road to Single DexGDG SF Meetup+", which is
-// what the script-built rows produced, having no whitespace between their
-// spans) and the toggle glyph being read out as part of the name.
+// Roughly what a screen reader says for a row: its text without the aria-hidden
+// parts. jsdom does not compute accessible names.
 const spokenText = (node: Node): string => {
   if (node.nodeType === node.TEXT_NODE) return node.textContent ?? '';
   if (node.nodeType !== node.ELEMENT_NODE) return '';
@@ -65,9 +41,7 @@ const spokenText = (node: Node): string => {
   return [...node.childNodes].map(spokenText).join('');
 };
 const nameOf = (row: HTMLElement) => spokenText(row).replace(/\s+/g, ' ').trim();
-// Derived here with Intl, the way the rows were formatted when a script built
-// them, rather than with the validator's month table — so the two agree by
-// being right, not by sharing a lookup.
+// Uses Intl, so this does not share the validator's month table.
 const monthYear = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const expectedName = (talk: Talk) => `${monthYear.format(new Date(talk.date))} ${talk.title} ${talk.where}`;
 
@@ -76,16 +50,14 @@ const rowOf = (item: HTMLElement) => item.querySelector('.talk-row') as HTMLElem
 const panelOf = (item: HTMLElement) => item.querySelector('.talk-panel') as HTMLElement;
 const embedTitles = (item: HTMLElement) => [...item.querySelectorAll('iframe')].map((frame) => frame.title);
 const embedSources = (item: HTMLElement) => [...item.querySelectorAll('iframe')].map((frame) => frame.src);
-// Two talks share a title, so titles alone cannot tell one row's players from
-// another's; the ids in the frame URLs can.
+// Two talks share a title, so compare the ids in the URLs too.
 const expectedSources = (talk: Talk) => [
   ...(talk.youtube ? [`https://www.youtube-nocookie.com/embed/${talk.youtube}`] : []),
   ...(talk.speakerdeck ? [`https://speakerdeck.com/player/${talk.speakerdeck}`] : []),
 ];
 
-// Just enough CSS reading for the two states no script is there to assert:
-// what one selector declares, outside every @media block or inside the
-// narrow-screen one. A later rule for the same selector wins, as in a browser.
+// Reads one declaration from a stylesheet, outside @media or inside the narrow
+// one. The last rule wins, as in a browser.
 const NARROW = '(max-width: 560px)';
 const declared = (css: string, selector: string, property: string, media?: string): string | undefined => {
   let value: string | undefined;
@@ -105,7 +77,6 @@ const declared = (css: string, selector: string, property: string, media?: strin
 };
 const homeCss = read('static/css/home.css');
 
-// --- Scripting off.
 test('with scripting off, every talk is in the markup, newest first, and readable', () => {
   const { document } = new JSDOM(read('index.html'), { url: `${SITE_ORIGIN}/` }).window;
   const items = itemsOf(document);
@@ -118,8 +89,7 @@ test('with scripting off, every talk is in the markup, newest first, and readabl
     assert.equal(item.querySelector('.vn')?.textContent, talk.where, `${name}: venue`);
     assert.equal(item.querySelector('time')?.getAttribute('datetime'), talk.date, `${name}: machine-readable date`);
 
-    // The row is a heading and nothing else: a control here would be announced,
-    // with no script to make it do anything.
+    // Without a script, a control here would do nothing.
     const heading = item.querySelector('h3');
     assert.ok(heading, `${name}: no h3, so the talk is missing from the page's outline`);
     assert.deepEqual([...heading.children], [rowOf(item)], `${name}: the heading holds something besides the row`);
@@ -128,18 +98,14 @@ test('with scripting off, every talk is in the markup, newest first, and readabl
     const abstract = [...item.querySelectorAll('.talk-body > p:not(.talk-meta)')].map((p) => p.textContent);
     assert.deepEqual(abstract, talk.description ?? [], `${name}: abstract`);
 
-    // The embeds are built by script, so without one the slides and the video
-    // have to be ordinary links — which is what the <noscript> in each panel
-    // holds, and why this document is parsed with scripting off.
+    // Without a script, the slides and video must be ordinary links.
     const links = [...item.querySelectorAll('.talk-body a')].map((a) => a.getAttribute('href') ?? '');
     for (const [what, value] of [['event link', talk.link], ['video', talk.youtube], ['slides', talk.speakerdeck]]) {
       if (value === undefined) continue;
       assert.ok(links.some((href) => href.includes(value)), `${name}: no link to its ${what}`);
     }
 
-    // Nothing has collapsed the panel, so nothing may hide it from a keyboard
-    // or a screen reader either, and the row must not announce a state that no
-    // script is there to change.
+    // Without a script, nothing may hide the panel or say that it can expand.
     assert.equal(panelOf(item).hasAttribute('inert'), false, `${name}: panel is inert in the markup`);
     assert.equal(rowOf(item).hasAttribute('aria-expanded'), false, `${name}: row claims to be expandable in the markup`);
     assert.equal(rowOf(item).hasAttribute('aria-controls'), false, `${name}: row claims to control a panel in the markup`);
@@ -155,7 +121,8 @@ test('with scripting off, every slides and video link says which talk it belongs
     for (const link of item.querySelectorAll('noscript a')) {
       const visible = (link.textContent ?? '').replace('↗', '').trim();
       const name = link.getAttribute('aria-label') ?? '';
-      // The visible word leads, so asking for the link by what it shows works.
+      // The name starts with the visible text, so voice control can find the
+      // link.
       assert.equal(name, `${visible}: ${talk.title}, ${talk.where}`);
       names.push(name);
     }
@@ -166,15 +133,12 @@ test('with scripting off, every slides and video link says which talk it belongs
 
 test('with scripting off, a stylesheet lays every panel open', () => {
   const { document } = new JSDOM(read('index.html'), { url: `${SITE_ORIGIN}/` }).window;
-  // home.css collapses .talk-panel to 0fr and only a click handler opens it, so
-  // without this override the abstracts are in the document and invisible.
+  // home.css collapses .talk-panel, and only a click opens it.
   const overrides = [...document.querySelectorAll('head noscript style')].map((style) => style.textContent ?? '').join('\n');
   assert.equal(declared(overrides, '.talk-panel', 'grid-template-rows'), '1fr',
     'index.html has no <noscript><style> opening .talk-panel — without JavaScript every abstract stays collapsed');
 
-  // The glyph promises a toggle nothing performs. Hiding it leaves its column
-  // behind, gutter included, so the row's grid has to lose that track at both
-  // widths home.css lays it out for.
+  // The hidden toggle must not leave an empty column at either width.
   assert.equal(declared(overrides, '.talks .tg', 'display'), 'none', 'the toggle glyph is shown with scripting off');
   for (const media of [undefined, NARROW]) {
     const tracks = declared(homeCss, '.talk-row', 'grid-template-columns', media)?.split(/\s+/);
@@ -184,11 +148,9 @@ test('with scripting off, a stylesheet lays every panel open', () => {
   }
 });
 
-// Both hold with scripting on too, which is when they matter most: home.js can
-// fail to load, and then no <noscript> override applies.
+// This also covers home.js failing to load, when <noscript> does not apply.
 test('home.css alone makes an unwired row look inert and its panel reachable', () => {
-  // Everything that says "you can click this" is keyed on the button, so the
-  // span in the markup gets none of it.
+  // Only the button may look clickable, not the span in the markup.
   assert.equal(declared(homeCss, 'button.talk-row', 'cursor'), 'pointer');
   assert.equal(declared(homeCss, 'button.talk-row:hover', 'background'), 'var(--surface)');
   assert.equal(declared(homeCss, 'button.talk-row:active', 'background'), 'var(--surface-2)');
@@ -214,9 +176,8 @@ test('on a phone the focus ring of a link in a talk is not cut off', () => {
   assert.equal(declared(homeCss, '.talk-inner', 'margin', NARROW), '0 -4px', 'the text would move');
 });
 
-// WCAG 2.5.8 asks for 24px. A link's text is 15px tall, or 17px with the
-// padding every link has, so these add at least 7 or 9. That they do, and that
-// nothing moves, was measured in a browser.
+// WCAG 2.5.8 asks for 24px. The text of a link is 15px tall, or 17px with its
+// padding, so these must add 7px or 9px.
 test('links that stand on their own have a hit area at least 24px tall', () => {
   for (const link of ['.meta a', 'footer a']) {
     assert.equal(declared(homeCss, link, 'position'), 'relative', `${link}: its hit area is placed against something else`);
@@ -227,8 +188,7 @@ test('links that stand on their own have a hit area at least 24px tall', () => {
   assert.equal(declared(homeCss, '.talk-body .talk-meta a', 'padding-top'), '9px', 'the links in a talk are too short to tap');
 });
 
-// The underline is what marks a link inside a sentence, so it is held to the
-// 3:1 WCAG asks of anything that carries meaning, against both page colors.
+// WCAG asks for 3:1 from anything that carries meaning.
 test('the link underline has at least 3:1 contrast in both themes', () => {
   const pair = (token: string): string[] =>
     [...(homeCss.match(new RegExp(`--${token}: light-dark\\((#[0-9a-f]{6}), (#[0-9a-f]{6})\\)`)) ?? [])].slice(1);
@@ -259,10 +219,9 @@ test('the code sample on /api/ can be scrolled from the keyboard and says what i
   }
 });
 
-// --- Scripting on: index.html parsed at the site origin, its own deferred
-// scripts served from the working tree and run in order, everything
-// third-party answered with an empty 200. Offline and deterministic.
-/** @param edit Applied to index.html first, for a state the page can be in when home.js runs. */
+// Loads index.html with its scripts served from disk. Other origins get an
+// empty 200, so the test needs no network.
+/** @param edit Changes index.html before it loads. */
 const mount = async ({ missing = [], edit = (html) => html }: { missing?: string[]; edit?: (html: string) => string } = {}) => {
   const served: string[] = [];
   const intercept = requestInterceptor((request) => {
@@ -318,8 +277,7 @@ test('home.js leaves the rows in place and starts every one collapsed', async ()
     assert.equal(panelOf(item).inert, true, 'a collapsed panel is still reachable by keyboard and screen reader');
     assert.equal(item.classList.contains('open'), false);
   });
-  // Lazy on purpose: three YouTube and Speaker Deck players on page load is
-  // the cost the accordion exists to avoid.
+  // The players are slow to load, so none may load with the page.
   assert.equal(page.document.querySelectorAll('#talks-list iframe').length, 0, 'an embed was built before any row was opened');
 });
 
@@ -337,7 +295,7 @@ test('opening a row expands it and builds its embeds, once', async () => {
     assert.deepEqual(embedTitles(item), expectedEmbeds(talk), `${talk.title} (${talk.date}) did not get its own embeds`);
     assert.deepEqual(embedSources(item), expectedSources(talk), `${talk.title} (${talk.date}) plays another talk's slides or video`);
 
-    // Close and reopen: the players are kept, not rebuilt beside themselves.
+    // Reopening must keep the players, not add a second set.
     row.click();
     assert.equal(item.classList.contains('open'), false);
     assert.equal(row.getAttribute('aria-expanded'), 'false');
@@ -375,9 +333,8 @@ test('without home.js the rows stay plain headings and the panels stay reachable
   }
 });
 
-// B33, D21: a slow connection can deliver home.js after home.css has laid the
-// talks open. jsdom runs no animations, so the state the fallback leaves is set
-// with a style here; that it is the state was checked in real browsers.
+// home.js can arrive after home.css has opened the talks. jsdom runs no
+// animations, so the tests below set that state with a style.
 const assertOpen = (item: HTMLElement, open: boolean) => {
   assert.equal(item.classList.contains('open'), open);
   assert.equal(rowOf(item).getAttribute('aria-expanded'), String(open));
@@ -392,7 +349,7 @@ test('a late home.js leaves the talks it finds laid open, open', async () => {
   for (const item of items) assertOpen(item, true);
   assert.equal(page.document.querySelectorAll('#talks-list iframe').length, 0, 'an embed was built without anyone asking for it');
 
-  // From here on it is the ordinary accordion.
+  // Then it works as usual.
   const [first, second] = items;
   rowOf(first).click();
   assertOpen(first, false);
@@ -415,14 +372,12 @@ test('home.js does not close a panel that holds the focus', async () => {
   assert.equal(page.document.querySelectorAll('#talks-list iframe').length, 0);
 });
 
-// --- What a screen reader is told about a row.
 test('each row is named by its date, title and venue as separate words, without the toggle glyph', async () => {
   const page = await mount();
   itemsOf(page.document).forEach((item, index) => {
     const row = rowOf(item);
     assert.equal(nameOf(row), expectedName(newestFirst[index]));
-    // aria-expanded already says open or closed; the glyph saying it again, as
-    // "plus" or "minus" on the end of the name, is noise in both states.
+    // aria-expanded already says open or closed, so the toggle must not.
     row.click();
     assert.equal(nameOf(row), expectedName(newestFirst[index]), 'the name changed when the row was opened');
   });
@@ -440,14 +395,10 @@ test('each row points at the panel it expands', async () => {
   assert.equal(new Set(ids).size, ids.length, 'two rows control the same id');
 });
 
-// The rows used to be built FROM window.TALKS, so a talks.js that failed to
-// load left the section empty. Everything the accordion needs is in the markup
-// now, and a stale or missing talks.js — it is cached for an hour while the
-// HTML revalidates on every view — can no longer change what a reader sees.
 test('the accordion does not depend on talks.js', async () => {
   const page = await mount({ missing: ['/static/js/talks.js'] });
   assert.equal(page.window.TALKS, undefined, 'fixture assumption broken: talks.js still loaded');
-  // jsdom reports the 404 this test asked for; anything else is home.js.
+  // jsdom reports the 404 this test asked for.
   const unexpected = page.failures.filter((message) => !message.includes('/static/js/talks.js'));
   assert.deepEqual(unexpected, [], 'home.js threw without talks.js');
 

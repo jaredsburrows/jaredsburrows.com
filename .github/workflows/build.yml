@@ -6,25 +6,23 @@ on:
       - gh-pages
   pull_request:
     types: [ opened, labeled, unlabeled, synchronize ]
-  # Manual escape hatch. The checks run first here too, so a dispatched deploy
-  # is gated exactly like a pushed one; only the trigger differs.
+  # Runs the checks first, so a manual deploy is gated like a pushed one.
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Cancel superseded runs for the same PR/branch (saves runner minutes on rapid pushes, e.g.
-# Renovate, and gives faster feedback on the latest commit); let master runs finish.
+# Cancel superseded runs for the same PR or branch, but let gh-pages runs
+# finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/gh-pages' }}
 
 env:
   JAVA_VERSION: 25
-  # Pinned deliberately. Nothing here is transpiled, so the runner's Node IS the
-  # language version this repo targets: src/*.mjs and .github/*.js run on it
-  # directly. Left to the image default, a runner rollback would change that
-  # version under us with no commit to point at.
+  # Node runs src/*.mts and .github/*.ts directly, so this is the language
+  # version the repo targets. The runner's default could change without a
+  # commit.
   NODE_VERSION: 24
 
 jobs:
@@ -51,47 +49,31 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      # Only devDependencies, and only for checking and testing: typescript and
-      # @types/node type check, jsdom mounts the homepage for the embed test, and
-      # marked turns the posts into the pages that are committed.
-      # Nothing installed here is bundled, served, or deployed -- see
-      # .assetsignore, which keeps this directory and the manifests out of the
-      # asset upload entirely. jsdom is a lockfile dependency rather than
-      # another `--no-save` line because a second `--no-save` install prunes
-      # whatever the first one added (verified: vnu-jar disappears), and the
-      # lockfile is also what puts it in front of Renovate and OSV.
+      # For checks, tests and the blog build only. .assetsignore keeps
+      # node_modules and the manifests out of the deploy. Keep jsdom in the
+      # lockfile: a second `npm install --no-save` removes what the first one
+      # added.
       - name: Install dependencies
         run: npm ci
 
-      # After `npm ci`, which empties node_modules -- vnu-jar is deliberately not
-      # a dependency (it pulls a JDK-sized jar) and this is the only step that
-      # needs it, so it is installed on top rather than pinned in the lockfile.
+      # Must come after `npm ci`, which empties node_modules.
       - name: Install Nu HTML Checker
         run: npm install --no-save vnu-jar
 
-      # Every tracked .html, resolved at run time. A literal list silently stops
-      # covering pages that are added later, and vnu exits 0 on a path that
-      # matches nothing — so a stale list reads green while checking nothing.
+      # Lists the files at run time, because vnu exits 0 on a path that matches
+      # nothing.
       - name: Validate HTML
         run: git ls-files '*.html' | xargs java -jar node_modules/vnu-jar/build/dist/vnu.jar
 
-      # Checking only -- the browser config is run with --noEmit here, and its
-      # real emit happens in the step below. Node runs the .ts/.mts files
-      # directly by stripping types in place, so nothing else compiles at all.
-      # Three configs because each has a different set of globals: Node scripts,
-      # browser scripts, and the jsdom test that needs both. See the comments in
-      # each.
+      # Three configs, because Node scripts, browser scripts and the jsdom tests
+      # each have different globals.
       - name: Type check
         run: npm run typecheck
 
-      # The one build command in this repo. static/js/*.ts are the sources; the
-      # *.js beside them is what index.html loads and what Cloudflare serves, so the
-      # output is committed. Likewise posts/*.md is the source of blog/ and of the
-      # /blog/ entries in sitemap.xml. This rebuilds both and fails if a committed
-      # copy disagrees -- otherwise a commit that edited a source and forgot to run
-      # `npm run build` would ship the previous output while the diff looked
-      # correct. Checked with `git status --porcelain`, not `git diff`, so a
-      # newly emitted file that was never committed is caught too.
+      # The output of `npm run build` is committed: static/js/*.js from the .ts
+      # beside it, and blog/ and its sitemap.xml entries from posts/*.md. Uses
+      # `git status`, not `git diff`, to catch new files that were never
+      # committed.
       - name: Build the browser scripts and the blog, and prove the committed output matches
         run: |
           npm run build
@@ -114,66 +96,42 @@ jobs:
       - name: Test site invariant validator
         run: node .github/validate-site.test.ts
 
-      # The talk embeds are cross-origin iframes built lazily in JS, and a
-      # referrerpolicy they do not carry costs every visitor the videos
-      # (Error 153). Eleven source-text checks were defeated by data flow the
-      # regex could not follow, so this one mounts the page, opens the
-      # accordion and reads the iframes that are really there.
       - name: Test the talk embeds
         run: node --test .github/embed-referrerpolicy.test.mts
 
-      # The talks are markup in index.html and home.js only makes them an
-      # accordion. validate-site.ts holds the markup to talks.js byte for byte;
-      # this mounts the page twice -- with scripting off, where every talk has
-      # to be readable as it stands, and with the real scripts running -- and
-      # checks that each state works.
+      # Mounts the page with scripting off and with the real scripts running.
       - name: Test the talks accordion
         run: node --test .github/talks-accordion.test.mts
 
-      # The homepage registers the talks as WebMCP tools, written out a second
-      # time because a browser script cannot import the Worker's module. This
-      # mounts the page, records what it registers, and requires each tool to
-      # be described and to answer exactly as src/mcp.mts does.
+      # webmcp.ts repeats the tools of src/mcp.mts, because a browser script
+      # cannot import it. This checks that the two match.
       - name: Test the WebMCP tools
         run: node --test .github/webmcp.test.mts
 
-      # Writes posts into a scratch site, runs the generator on it and reads the
-      # pages, the feed and the sitemap back. There may be no post in the repo, so
-      # this is also what runs the validator over a site that has a blog.
       - name: Test the blog generator
         run: node --test .github/build-blog.test.mts
 
-      # `npm run refresh-stats` rewrites two numbers in index.html. Run by hand;
-      # only its parsing is checked here, without the network.
+      # Tests the parsing only, without the network.
       - name: Test the stats refresh
         run: node --test .github/refresh-stats.test.mts
 
-      # The Worker decides whether / is HTML or Markdown, and getting that wrong
-      # in the browser direction would serve a page with no HTML in it to every
-      # visitor and to Googlebot. No deploy can tell you that; this truth table can.
       - name: Test the Worker
         run: node --test src/*.test.mts
 
-      # Credential-less config/asset validation: proves `wrangler deploy` would succeed
-      # without ever exposing the Cloudflare token to PR-triggered runs.
+      # Checks the config and assets without the Cloudflare token.
       - name: Validate Cloudflare config (dry run)
         run: npx --yes wrangler deploy --dry-run
 
-  # Lives here, rather than in its own workflow, so `needs` can gate it. As a
-  # separate workflow triggered on push it raced the checks instead of waiting
-  # for them, and nothing stopped a red commit from reaching production.
+  # In this workflow so that `needs` can hold the deploy until the checks pass.
   deploy:
     name: Deploy to Cloudflare
     needs: checks
-    # Never from a pull_request event: a PR must not reach production, and the
-    # Cloudflare token is not exposed to PR-triggered runs.
+    # PR runs must not deploy, and do not get the Cloudflare token.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/gh-pages'
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
-    # Serialize deploys: rapid gh-pages pushes queue instead of racing, and an
-    # in-flight production upload is never cancelled. Job-level, so it holds
-    # across runs without serializing the checks job too.
+    # Queue deploys, and never cancel one in progress.
     concurrency:
       group: cloudflare-deploy
       cancel-in-progress: false
