@@ -95,8 +95,8 @@
           <h1>Talks API</h1>
           <p class="bio">
             A small read-only JSON API over the conference talks listed on
-            <a href="/">jaredsburrows.com</a>. It is the same data that drives
-            the Presentations section of the homepage.
+            <a href="/">jaredsburrows.com</a>. The homepage uses the same data for
+            its Presentations section.
           </p>
         </div>
       </div>
@@ -105,24 +105,22 @@
         <h2>Endpoints</h2>
         <dl>
           <dt><code>GET /api/talks.json</code></dt>
-          <dd>Every talk, newest first. Small and unpaginated by design.</dd>
+          <dd>Every talk, newest first, in one response.</dd>
 
           <dt><code>GET /api/health.json</code></dt>
           <dd>
-            An availability probe. Because this API is static files on a CDN, a
-            200 here means the edge is serving the site — it is not a check of
-            downstream dependencies, because there are none.
+            A health check. The API is static files on a CDN with no
+            downstream dependencies, so a 200 means the site is being served.
           </dd>
         </dl>
       </section>
 
       <section>
-        <h2>What this API is not</h2>
+        <h2>Access</h2>
         <p>
-          It is served as static assets from Cloudflare's edge, so
-          <code>GET</code> is the only method that does anything. There is no
-          write surface, no authentication, no API key and no rate limiting.
-          Responses are cacheable for an hour.
+          The API is read-only. Use <code>GET</code>. It has no
+          authentication, no API keys and no rate limits. Responses can be
+          cached for an hour.
         </p>
       </section>
 
@@ -144,21 +142,20 @@
   ]
 }</code></pre>
         <p>
-          Each talk carries <code>speakerdeck</code>, <code>youtube</code>, or
+          Each talk has <code>speakerdeck</code>, <code>youtube</code>, or
           both. <code>date</code>, <code>title</code> and <code>where</code> are
-          always present; the rest are optional.
+          always present. The rest are optional.
         </p>
       </section>
 
       <section>
-        <h2>Machine-readable description</h2>
+        <h2>OpenAPI</h2>
         <p>
-          The API is described by
-          <a href="/api/openapi.json">an OpenAPI 3.1 document</a> and is
-          discoverable through the
+          There is <a href="/api/openapi.json">an OpenAPI 3.1 document</a> for
+          the API. It is listed in the
           <a href="/.well-known/api-catalog">API catalog</a> at
-          <code>/.well-known/api-catalog</code>, per
-          <a href="https://www.rfc-editor.org/rfc/rfc9727">RFC 9727</a>.
+          <code>/.well-known/api-catalog</code>
+          (<a href="https://www.rfc-editor.org/rfc/rfc9727">RFC 9727</a>).
         </p>
       </section>
 
