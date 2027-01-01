@@ -90,7 +90,7 @@ test('a post becomes a page that names its canonical URL everywhere', () => {
   const site = built({ '2027-01-05-hello-world.md': post('Hi.', { title: 'Hello', description: 'First.', extra: 'updated: 2027-02-01\n' }) });
   const url = URL_OF('2027-01-05-hello-world');
   const page = html(site, 'blog/2027-01-05-hello-world.html');
-  assert.equal(page.title, 'Hello | jaredsburrows.com');
+  assert.equal(page.title, 'Hello — jaredsburrows.com');
   assert.equal(page.querySelector('link[rel=canonical]')?.getAttribute('href'), url);
   assert.equal(page.querySelector('meta[property="og:url"]')?.getAttribute('content'), url);
   assert.equal(page.querySelector('meta[property="og:type"]')?.getAttribute('content'), 'article');
@@ -251,7 +251,7 @@ test('image alt and title are plain text', () => {
 
 test('the site name follows a title only while both fit in 60 characters', () => {
   const site = built({ '2027-01-05-x.md': post('X', { title: 'x'.repeat(40) }), '2027-01-05-y.md': post('Y', { title: 'y'.repeat(41) }) });
-  assert.equal(html(site, 'blog/2027-01-05-x.html').title, `${'x'.repeat(40)} | jaredsburrows.com`);
+  assert.equal(html(site, 'blog/2027-01-05-x.html').title, `${'x'.repeat(40)} — jaredsburrows.com`);
   const page = html(site, 'blog/2027-01-05-y.html');
   assert.equal(page.title, 'y'.repeat(41));
   assert.equal(page.querySelector('meta[property="og:title"]')?.getAttribute('content'), page.title);
@@ -357,7 +357,7 @@ for (const [name, file, from, to, message] of [
   ['a link to a missing heading', PAGE, 'href="#a"', 'href="#b"', 'links to #b'],
   ['a link to a heading with a stray percent sign', PAGE, 'href="#a"', 'href="#100%"', 'links to #100%, and nothing'],
   ['a canonical with .html', PAGE, `rel="canonical" href="${URL_OF(SLUG)}`, `rel="canonical" href="${URL_OF(SLUG)}.html`, 'canonical is'],
-  ['a second page with the same title', PAGE, '<title>X |', '<title>Y |', 'has the title of'],
+  ['a second page with the same title', PAGE, '<title>X —', '<title>Y —', 'has the title of'],
   ['no title', PAGE, /<title>.*<\/title>/, '', 'has no title'],
   ['a long description', PAGE, 'name="description" content="', `name="description" content="${'d'.repeat(160)}`, 'meta description is'],
   ['an inline script', PAGE, '</body>', '<script>1</script></body>', 'is blocked in production'],
