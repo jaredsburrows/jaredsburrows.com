@@ -2095,7 +2095,7 @@ testFiles('a talk with only its required fields renders in every copy', (() => {
     'api/talks.json': JSON.stringify({ talks }),
     'index.html': originalIndexHtml
       .replace('<div id="talks-list">\n', (open) => `${open}${row}`),
-    'index.md': originalIndexMd.replace('### The Road to Single Dex', (heading) => `### Bare Talk\n\nNowhere — 2018-01-01.\n\n${heading}`),
+    'index.md': originalIndexMd.replace('### The Road to Single Dex', (heading) => `### Bare Talk\n\nNowhere, 2018-01-01.\n\n${heading}`),
   };
 })(), 0);
 
@@ -2171,7 +2171,7 @@ testFiles('a homepage without the open-source section fails the build',
 
 // --- The experience list is written twice: rows on the page, lines in index.md.
 const JOB_DRIFT = 'index.md: the "## Experience" section is not what index.html lists';
-const JOB_LINE = '- Nike — Android Consultant, 2024. A cross-platform analytics SDK for the Nike and SNKRS apps.';
+const JOB_LINE = '- Nike: Android Consultant, 2024. A cross-platform analytics SDK for the Nike and SNKRS apps.';
 const JOBS_END = '        </ul>\n      </div>\n      <div class="projects">';
 assert.ok(originalIndexMd.includes(`${JOB_LINE}\n`), 'fixture assumption broken: index.md no longer lists the Nike job that way');
 assert.ok(originalIndexHtml.includes(JOBS_END), 'fixture assumption broken: the experience list no longer ends right before the open-source list');
@@ -2190,10 +2190,10 @@ testFiles('a job missing from index.md fails the build and prints the lines to p
   { 'index.md': originalIndexMd.replace(`${JOB_LINE}\n`, '') },
   1, [JOB_DRIFT, JOB_LINE]);
 testFiles('a job only index.md lists fails the build',
-  { 'index.md': originalIndexMd.replace(JOB_LINE, `${JOB_LINE}\n- Example — Intern, 2011. Retired.`) },
+  { 'index.md': originalIndexMd.replace(JOB_LINE, `${JOB_LINE}\n- Example: Intern, 2011. Retired.`) },
   1, JOB_DRIFT);
 testFiles('jobs in another order in index.md fail the build',
-  { 'index.md': originalIndexMd.replace(`${JOB_LINE}\n`, '').replace('- Adobe — ', `${JOB_LINE}\n- Adobe — `) },
+  { 'index.md': originalIndexMd.replace(`${JOB_LINE}\n`, '').replace('- Adobe: ', `${JOB_LINE}\n- Adobe: `) },
   1, JOB_DRIFT);
 for (const [what, item] of [
   ['a link', '<li><span class="t"><a href="/">X</a></span><span class="role">R</span><span class="yrs">2011</span><span class="d">W.</span></li>'],
