@@ -151,7 +151,7 @@ test('expanding the accordion mounts an embed for every talk that has one', () =
   assert.ok(expected.length > 0, 'no talk in talks.js has a video or slide deck to embed');
   for (const [title, id] of expected) {
     assert.ok(sources.some((src) => src.includes(id)),
-      `no cross-origin iframe carries ${id} (${title}) — the embeds did not mount, so this file proves nothing`);
+      `no cross-origin iframe carries ${id} (${title}), so the embeds did not mount`);
   }
 });
 
@@ -160,7 +160,7 @@ test('every cross-origin iframe in the mounted page carries a referrerpolicy', (
   assert.ok(frames.length > 0, 'the mounted page has no cross-origin iframes to check');
   for (const { frame, src } of frames) {
     assert.ok(frame.getAttribute('referrerpolicy') !== null,
-      `iframe ${src} has no referrerpolicy attribute — it inherits the document policy, and a same-origin one strips the referer cross-origin (YouTube Error 153)`);
+      `iframe ${src} has no referrerpolicy attribute. It inherits the document policy, and a same-origin one strips the referer cross-origin (YouTube Error 153)`);
   }
 });
 
@@ -180,7 +180,7 @@ test('every element in the mounted page that sets a referrerpolicy sets an allow
     const policy = node.getAttribute('referrerpolicy') as string;
     const where = `<${node.localName}${node.getAttribute('src') || node.getAttribute('href') ? ` ${node.getAttribute('src') ?? node.getAttribute('href')}` : ''}>`;
     assert.ok(ALLOWED_REFERRER_POLICIES.includes(policy.toLowerCase()),
-      `${where} has referrerpolicy '${policy}' — only ${ALLOWED_REFERRER_POLICIES.join(' or ')} may be used (weaker values leak more than the origin; no-referrer/same-origin bring back Error 153 on the embeds, and a padded or misspelled value is the invalid-value default, i.e. no attribute at all)`);
+      `${where} has referrerpolicy '${policy}'. Only ${ALLOWED_REFERRER_POLICIES.join(' or ')} may be used (weaker values leak more than the origin; no-referrer/same-origin bring back Error 153 on the embeds, and a padded or misspelled value is the invalid-value default, i.e. no attribute at all)`);
   }
 });
 
@@ -188,6 +188,6 @@ test('every cross-origin iframe the page mounts is allowed by the production fra
   const sources = cspFrameSources();
   for (const { src, origin } of crossOriginIframes()) {
     assert.ok(allowedBy(origin, sources),
-      `iframe ${src} is framed from ${origin}, which the _headers CSP frame-src does not allow [${sources.join(' ')}] — in production the frame is blocked`);
+      `iframe ${src} is framed from ${origin}, which the _headers CSP frame-src does not allow [${sources.join(' ')}]. In production the frame is blocked`);
   }
 });

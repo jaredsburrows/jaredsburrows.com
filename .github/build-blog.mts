@@ -104,7 +104,7 @@ const renderMarkdown = (markdown: string, pageUrl: string): string => {
       image(token) {
         const { href } = token;
         const url = URL.parse(href, pageUrl);
-        if (url?.origin !== SITE) throw new Error(`image ${href} is on another site, which the CSP blocks — add the file to static/image/`);
+        if (url?.origin !== SITE) throw new Error(`image ${href} is on another site, which the CSP blocks. Add the file to static/image/`);
         const file = path.join(root, decodeURIComponent(url.pathname));
         if (!fs.existsSync(file)) throw new Error(`image ${href} does not exist`);
         const size = imageSize(file);
@@ -140,7 +140,7 @@ const readPost = (name: string): Post => {
   const url = `${BLOG}${slug}`;
   const html = renderMarkdown(markdown, url);
   if (html === '') throw new Error('has no text');
-  if (/<h1\b/i.test(html)) throw new Error('has an h1 in the body — the title is the h1, so start at ##');
+  if (/<h1\b/i.test(html)) throw new Error('has an h1 in the body. The title is the h1, so start at ##');
   let level = 1;
   for (const [, next] of html.matchAll(/<h([2-6])\b/gi)) {
     if (Number(next) > level + 1) throw new Error(`goes from h${level} to h${next}, which skips a heading level`);
