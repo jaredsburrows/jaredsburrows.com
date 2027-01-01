@@ -10,7 +10,7 @@ import worker, { addScriptNonce, wantsMarkdown, varyWithAccept } from './worker.
 // Each row is [Accept header, expected answer, reason].
 const TRUTH_TABLE: ReadonlyArray<readonly [string | null | undefined, boolean, string]> = [
   ['text/markdown', true, 'the scanner probe, and the simplest thing an agent can send'],
-  ['text/markdown, text/html', true, 'equally preferred is preferred enough — markdown wins ties'],
+  ['text/markdown, text/html', true, 'markdown wins ties'],
   ['text/markdown;q=0.9, text/html;q=0.8', true, 'markdown ranked above HTML'],
   ['application/json, text/markdown', true, 'a type we do not serve does not change the answer'],
   ['TEXT/MARKDOWN', true, 'media types are case-insensitive (RFC 9110 8.3.1)'],
@@ -19,12 +19,12 @@ const TRUTH_TABLE: ReadonlyArray<readonly [string | null | undefined, boolean, s
   ['text/markdown;q=bogus', true, 'a malformed q is ignored and defaults to 1, not treated as a refusal'],
 
   ['text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-    false, 'a real browser — the row that matters most'],
+    false, 'a real browser'],
   ['*/*', false, 'bare curl, and every HTTP client that states no preference'],
   ['text/*', false, 'a group wildcard is not naming markdown either'],
   ['text/markdown;q=0', false, 'q=0 means "not acceptable", the opposite of asking for it'],
   ['text/markdown;q=0.0', false, 'the same refusal spelled with a decimal'],
-  ['text/markdown;q=0.5, text/html;q=0.9', false, 'named, but HTML is preferred — so HTML it is'],
+  ['text/markdown;q=0.5, text/html;q=0.9', false, 'named, but HTML is preferred'],
   ['text/markdown;q=0.8, */*', false, 'an implicit q=1 catch-all outranks a downweighted markdown'],
   ['application/json', false, 'a type we do not serve, on its own'],
   ['', false, 'an empty header states nothing'],
@@ -32,7 +32,7 @@ const TRUTH_TABLE: ReadonlyArray<readonly [string | null | undefined, boolean, s
   [undefined, false, 'the same, as the Headers API can report it'],
 
   // The same type with two q-values. The order must not change the answer.
-  ['text/markdown,text/markdown;q=0', false, 'named twice with disagreeing q — ambiguous, so HTML'],
+  ['text/markdown,text/markdown;q=0', false, 'named twice with different q-values, so HTML'],
   ['text/markdown;q=0,text/markdown', false, 'the same header reordered must not flip the answer'],
   ['text/markdown;q=0.9,text/markdown;q=0.1', false, 'ambiguous even when both q-values are non-zero'],
   ['text/markdown,text/html;q=0.9,text/html', false, 'the ambiguity may be on the HTML side instead'],
@@ -56,7 +56,7 @@ test('varyWithAccept preserves what is already there', () => {
   assert.equal(varyWithAccept('Accept'), 'Accept', 'already varying on Accept');
   assert.equal(varyWithAccept('accept-encoding, accept'), 'accept-encoding, accept',
     'field names are case-insensitive, so this must not become "..., accept, Accept"');
-  assert.equal(varyWithAccept('*'), '*', 'Vary: * already says "never reuse this" — do not weaken it');
+  assert.equal(varyWithAccept('*'), '*', 'Vary: * already rules out reuse');
 });
 
 /** A stand-in for the `assets` binding, with one response per path. */
@@ -162,7 +162,7 @@ test('a markdown revalidation with a matching ETag is answered 304, not re-sent'
   }), env);
 
   assert.equal(response.status, 304);
-  assert.equal(response.body, null, 'a 304 carries no body — constructing one with a body throws');
+  assert.equal(response.body, null, 'a 304 has no body, and constructing one with a body throws');
   assert.equal(response.headers.get('content-type'), 'text/markdown; charset=utf-8',
     'the client is being told its markdown copy is current, so the 304 must not claim to be HTML');
   assert.equal(response.headers.get('vary'), 'Accept',
@@ -508,7 +508,7 @@ test('/mcp/server-card is not captured by the /mcp route', async () => {
   const response = await worker.fetch(new Request('https://jaredsburrows.com/mcp/server-card'), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'application/mcp-server-card+json',
-    'the card is a static asset — run_worker_first is exact-match on /mcp');
+    'the card is a static asset, because run_worker_first is exact-match on /mcp');
 });
 
 test('the two OAuth endpoints are answered by the Worker, not the asset router', async () => {
@@ -535,7 +535,7 @@ test('/oauth/jwks.json is not captured by the OAuth routes', async () => {
   const response = await worker.fetch(new Request('https://jaredsburrows.com/oauth/jwks.json'), env);
   assert.equal(response.status, 200);
   assert.equal(await response.text(), '{"keys":[]}',
-    'the key set is a static asset — the routes are exact matches on the two endpoints');
+    'the key set is a static asset, because the routes are exact matches on the two endpoints');
 });
 
 test('/ is unaffected by the second route', async () => {

@@ -131,7 +131,7 @@ test('the homepage mounts and runs webmcp.js after talks.js', () => {
     assert.ok(page.served.includes(script), `${script} was never fetched by the page`);
   }
   assert.ok(page.served.indexOf('/static/js/talks.js') < page.served.indexOf('/static/js/webmcp.js'),
-    'webmcp.js was fetched before talks.js — it reads window.TALKS, so index.html must list talks.js first');
+    'webmcp.js was fetched before talks.js, but it reads window.TALKS, so index.html must list talks.js first');
   assert.ok(talks.length > 0, 'talks.js defined no window.TALKS');
 });
 
@@ -144,7 +144,7 @@ test('each registered tool carries the name, description and input schema the se
   for (const tool of TOOLS) {
     const { name, description, inputSchema } = registered(tool.name);
     assert.deepEqual(wire({ name, description, inputSchema }), wire(tool),
-      `${tool.name} is described differently in static/js/webmcp.ts and src/mcp.mts — an agent would be told two different things about one tool`);
+      `${tool.name} is described differently in static/js/webmcp.ts and src/mcp.mts`);
   }
 });
 
@@ -153,7 +153,7 @@ test('each registered tool is callable and declares itself read-only', () => {
     const tool = registered(name);
     assert.equal(typeof tool.execute, 'function', `${name} has no execute callback`);
     assert.equal(tool.annotations?.readOnlyHint, true,
-      `${name} does not set annotations.readOnlyHint — it only reads, and the hint is what lets an agent call it without asking`);
+      `${name} does not set annotations.readOnlyHint, which lets an agent call it without asking`);
   }
 });
 
@@ -180,7 +180,7 @@ test('every tool answers exactly as the MCP server does', async () => {
     const fromServer = await callTool(name, args, env);
     const fromPage = await registered(name).execute(args);
     assert.deepEqual(wire(fromPage), wire(fromServer.structuredContent),
-      `${name}(${JSON.stringify(args)}) — ${why} — is answered differently by the page and by the server`);
+      `${name}(${JSON.stringify(args)}) (${why}) is answered differently by the page and by the server`);
   }
 });
 
@@ -189,7 +189,7 @@ test('the answers are the talks, not merely equal to each other', async () => {
   const { talks: listed } = wire(await registered('list_talks').execute({})) as { talks: Array<Record<string, unknown>> };
   assert.deepEqual(listed.map((talk) => talk.title), talks.map((talk) => talk.title));
   assert.equal(new Set(listed.map((talk) => talk.id)).size, talks.length,
-    'two talks share an id — get_talk could never return the second one');
+    'two talks share an id, so get_talk could not return the second one');
 
   const withAbstract = talks.find((talk) => (talk.description ?? []).length > 0);
   assert.ok(withAbstract, 'no talk in talks.js has a description, so the abstract is untested');

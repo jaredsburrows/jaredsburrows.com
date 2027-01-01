@@ -202,7 +202,7 @@ const dropSources = (sources: string[]): Record<string, string> => {
 };
 
 for (const source of MEASUREMENT_SOURCES) {
-  testFiles(`dropping ${source} from connect-src fails closed`,
+  testFiles(`dropping ${source} from connect-src is rejected`,
     dropSources([source]), 1, `connect-src does not allow ${source}`);
 }
 
@@ -243,7 +243,7 @@ for (const [source, directive] of [
   ['https://static.cloudflareinsights.com', 'script-src'],
   ['https://cloudflareinsights.com', 'connect-src'],
 ]) {
-  testFiles(`dropping ${source} from ${directive} fails closed`,
+  testFiles(`dropping ${source} from ${directive} is rejected`,
     dropSources([source]), 1, `${directive} does not allow ${source}`);
 }
 
@@ -345,36 +345,36 @@ assert.ok(originalCatalog.includes('https://jaredsburrows.com/api/openapi.json')
 assert.ok(originalHeaders.includes('application/linkset+json'),
   'fixture assumption broken: _headers no longer sets the linkset content type');
 
-testFiles('a talk added to talks.js but not api/talks.json fails closed', {
+testFiles('a talk added to talks.js but not api/talks.json is rejected', {
   'static/js/talks.js': originalTalksJs.replace(
     'window.TALKS = [',
     "window.TALKS = [\n  {\n    date: '2018-01-01',\n    title: 'Unpublished',\n    where: 'Nowhere',\n    youtube: 'aaaaaaaaaaa'\n  },"),
 }, 1, 'api/talks.json is out of sync');
 
-testFiles('api/talks.json edited away from talks.js fails closed', {
+testFiles('api/talks.json edited away from talks.js is rejected', {
   'api/talks.json': JSON.stringify({ talks: [{ date: '1999-01-01', title: 'Drifted', where: 'Nowhere' }] }, null, 2),
 }, 1, 'api/talks.json is out of sync');
 
 // RFC 9727 Section 6.2 requires this type, and Cloudflare infers none for a file with no
 // extension.
-testFiles('dropping the linkset content type from _headers fails closed', {
+testFiles('dropping the linkset content type from _headers is rejected', {
   '_headers': originalHeaders.split('\n')
     .filter((line) => !line.includes('application/linkset+json')).join('\n'),
 }, 1, 'application/linkset+json');
 
-testFiles('a catalog that is not valid JSON fails closed', {
+testFiles('a catalog that is not valid JSON is rejected', {
   '.well-known/api-catalog': '{ "linkset": [ ',
 }, 1, 'is not valid JSON');
 
-testFiles('a catalog href pointing at a missing file fails closed', {
+testFiles('a catalog href pointing at a missing file is rejected', {
   '.well-known/api-catalog': originalCatalog.replace('/api/openapi.json', '/api/openapi-v2.json'),
 }, 1, 'references missing file');
 
-testFiles('a linkset entry without an anchor fails closed', {
+testFiles('a linkset entry without an anchor is rejected', {
   '.well-known/api-catalog': JSON.stringify({ linkset: [{ 'service-doc': [{ href: 'https://jaredsburrows.com/api/' }] }] }, null, 2),
 }, 1, 'entry 1 has no anchor');
 
-testFiles('an openapi.json path with no file behind it fails closed', {
+testFiles('an openapi.json path with no file behind it is rejected', {
   'api/openapi.json': fs.readFileSync(path.join(repoRoot, 'api/openapi.json'), 'utf8')
     .replace('"/api/health.json"', '"/api/status.json"'),
 }, 1, 'openapi.json describes /api/status.json');
@@ -383,13 +383,13 @@ const originalAuthMd = fs.readFileSync(path.join(repoRoot, 'auth.md'), 'utf8');
 assert.ok(/^#\s+.*auth\.md/im.test(originalAuthMd),
   'fixture assumption broken: auth.md no longer has an H1 containing "auth.md"');
 
-testFiles('a missing auth.md fails closed', { 'auth.md': null }, 1, 'auth.md is missing');
+testFiles('a missing auth.md is rejected', { 'auth.md': null }, 1, 'auth.md is missing');
 
-testFiles('auth.md retitled to a heading without "auth.md" fails closed',
+testFiles('auth.md retitled to a heading without "auth.md" is rejected',
   { 'auth.md': originalAuthMd.replace(/^#\s+.*$/m, '# Authentication') },
   1, 'H1 heading containing "auth.md"');
 
-testFiles('auth.md with the name only in an H2 fails closed',
+testFiles('auth.md with the name only in an H2 is rejected',
   { 'auth.md': originalAuthMd.replace(/^#\s+(.*)$/m, '## $1') },
   1, 'H1 heading containing "auth.md"');
 
@@ -404,14 +404,14 @@ assert.ok(JSONLD_BLOCK.test(originalIndexHtml),
 const mutateJsonLd = (transform: (body: string) => string): string =>
   originalIndexHtml.replace(JSONLD_BLOCK, (match, open, body, close) => `${open}${transform(body)}${close}`);
 
-testFiles('a trailing comma in the JSON-LD block fails closed', {
+testFiles('a trailing comma in the JSON-LD block is rejected', {
   'index.html': mutateJsonLd((body) => {
     const close = body.lastIndexOf('}');
     return `${body.slice(0, close)},${body.slice(close)}`;
   }),
 }, 1, 'index.html JSON-LD block 1 is not valid JSON');
 
-testFiles('a JSON-LD @context that is not schema.org fails closed', {
+testFiles('a JSON-LD @context that is not schema.org is rejected', {
   'index.html': mutateJsonLd((body) =>
     body.replace(/("@context"\s*:\s*)"[^"]*"/, '$1"https://example.org"')),
 }, 1, 'It must resolve to the schema.org host');
@@ -422,7 +422,7 @@ for (const lookalike of [
   'https://schema.org.example.com',
   'https://notschema.org',
 ]) {
-  testFiles(`a JSON-LD @context of ${lookalike} fails closed`, {
+  testFiles(`a JSON-LD @context of ${lookalike} is rejected`, {
     'index.html': mutateJsonLd((body) =>
       body.replace(/("@context"\s*:\s*)"[^"]*"/, `$1"${lookalike}"`)),
   }, 1, 'It must resolve to the schema.org host');
@@ -446,7 +446,7 @@ testFiles('a second, valid JSON-LD block passes', {
   'index.html': withSecondBlock('{"@context": "https://schema.org", "@type": "WebSite", "name": "Jared Burrows", "url": "https://jaredsburrows.com/"}'),
 }, 0);
 
-testFiles('a malformed second JSON-LD block fails closed naming block 2', {
+testFiles('a malformed second JSON-LD block is rejected naming block 2', {
   'index.html': withSecondBlock('{"@context": "https://schema.org", "@type": "WebSite",}'),
 }, 1, 'index.html JSON-LD block 2 is not valid JSON');
 
@@ -461,12 +461,12 @@ for (const image of [AVATAR, SOCIAL_CARD]) {
     `fixture assumption broken: ${image} is now referenced relatively too, so the absolute refs are no longer the only ones`);
 }
 
-testFiles(`renaming ${SOCIAL_CARD} without updating the meta tags fails closed`, {
+testFiles(`renaming ${SOCIAL_CARD} without updating the meta tags is rejected`, {
   [SOCIAL_CARD]: null,
   'static/image/social-card-2.jpg': 'not really a JPEG, and existence is all that is checked',
 }, 1, `index.html references missing file /${SOCIAL_CARD}`);
 
-testFiles(`renaming ${AVATAR} without updating the JSON-LD fails closed`, {
+testFiles(`renaming ${AVATAR} without updating the JSON-LD is rejected`, {
   [AVATAR]: null,
   'static/image/avatar-461.jpg': 'not really a JPEG, and existence is all that is checked',
 }, 1, `index.html JSON-LD block 1 references missing file /${AVATAR}`);
@@ -476,11 +476,11 @@ const PREVIEW_IMAGE = /((?:property="og:image"|name="twitter:image") content=)"[
 assert.strictEqual((originalIndexHtml.match(PREVIEW_IMAGE) ?? []).length, 2,
   'fixture assumption broken: index.html no longer has exactly one og:image and one twitter:image');
 
-testFiles('an og:image pointing at a file that does not exist fails closed', {
+testFiles('an og:image pointing at a file that does not exist is rejected', {
   'index.html': originalIndexHtml.replace(PREVIEW_IMAGE, '$1"https://jaredsburrows.com/static/image/avatar-gone.jpg"'),
 }, 1, 'index.html references missing file /static/image/avatar-gone.jpg');
 
-testFiles('a JSON-LD image pointing at a file that does not exist fails closed', {
+testFiles('a JSON-LD image pointing at a file that does not exist is rejected', {
   'index.html': mutateJsonLd((body) =>
     body.replace(/("image"\s*:\s*"https:\/\/jaredsburrows\.com)\/[^"]+"/, '$1/static/image/avatar-gone.jpg"')),
 }, 1, 'JSON-LD block 1 references missing file /static/image/avatar-gone.jpg');
@@ -503,20 +503,20 @@ assert.ok(originalAiCatalog.includes('https://jaredsburrows.com/api/openapi.json
 assert.ok(/^Agentmap:\s*\S+$/m.test(originalRobots),
   'fixture assumption broken: robots.txt no longer has an Agentmap directive');
 
-testFiles('a one-character drift between the two manifest copies fails closed',
+testFiles('a one-character drift between the two manifest copies is rejected',
   { [ARD]: originalAiCatalog.replace('"Talks dataset"', '"Talks Dataset"') },
   1, 'are not byte-identical');
 
-testFiles('a manifest that is not valid JSON fails closed',
+testFiles('a manifest that is not valid JSON is rejected',
   { [AI_CATALOG]: originalAiCatalog.replace('"entries": [', '"entries": [,') },
   1, `${AI_CATALOG} is not valid JSON`);
 
-testFiles('one manifest copy missing entirely fails closed',
+testFiles('one manifest copy missing entirely is rejected',
   { [ARD]: null },
   1, `${ARD} is missing. The ARD manifest is published at both well-known paths`);
 
 // Both copies are changed, so that only the URL check fails.
-testFiles('an entry url pointing at a missing file fails closed', (() => {
+testFiles('an entry url pointing at a missing file is rejected', (() => {
   const broken = originalAiCatalog.replace('/api/openapi.json', '/api/nope.json');
   assert.notStrictEqual(broken, originalAiCatalog, 'fixture assumption broken: no openapi.json url to break');
   return { [AI_CATALOG]: broken, [ARD]: broken };
@@ -527,7 +527,7 @@ const ardEntryMutations: Array<[string, (entry: any) => any, string]> = [
   ['neither url nor data', ({ url, ...entry }) => entry, 'has neither'],
 ];
 for (const [name, mutate, expected] of ardEntryMutations) {
-  testFiles(`an entry with ${name} fails closed`, (() => {
+  testFiles(`an entry with ${name} is rejected`, (() => {
     const manifest = JSON.parse(originalAiCatalog);
     manifest.entries[0] = mutate(manifest.entries[0]);
     const text = JSON.stringify(manifest, null, 2);
@@ -535,7 +535,7 @@ for (const [name, mutate, expected] of ardEntryMutations) {
   })(), 1, `entry 1 must have exactly one of url or data (ARD Section 4.3) but ${expected}`);
 }
 
-testFiles('a robots.txt Agentmap pointing at a missing file fails closed',
+testFiles('a robots.txt Agentmap pointing at a missing file is rejected',
   { 'robots.txt': originalRobots.replace(/^Agentmap:.*$/m, 'Agentmap: https://jaredsburrows.com/.well-known/nope.json') },
   1, 'robots.txt Agentmap references missing file /.well-known/nope.json');
 
@@ -556,13 +556,13 @@ const withManifestUrl = (url: string) => {
   return { [AI_CATALOG]: text, [ARD]: text };
 };
 
-testFiles('a manifest entry url with a ../ traversal out of the repo fails closed',
+testFiles('a manifest entry url with a ../ traversal out of the repo is rejected',
   withManifestUrl(`${'https://jaredsburrows.com'}${TRAVERSAL}`),
   1, `references missing file ${TRAVERSAL}`);
 
 // The URL parser leaves `%2e%2e%2f` alone, so only the decoded path shows the `../`. The
 // message proves that the containment check caught it.
-testFiles('a manifest entry url with a percent-encoded traversal fails closed',
+testFiles('a manifest entry url with a percent-encoded traversal is rejected',
   withManifestUrl(`${'https://jaredsburrows.com'}${ENCODED_TRAVERSAL}`),
   1, 'escapes the site root');
 
@@ -580,13 +580,13 @@ const bothManifests = (mutate: (manifest: any) => void): Record<string, string> 
   return { [AI_CATALOG]: text, [ARD]: text };
 };
 
-testFiles('a manifest with no authentication-policy entry fails closed',
+testFiles('a manifest with no authentication-policy entry is rejected',
   bothManifests((manifest) => {
     manifest.entries = manifest.entries.filter((entry: any) => entry.identifier !== AUTH_ENTRY_ID);
   }),
   1, `has no ${AUTH_ENTRY_ID} entry`);
 
-testFiles('an authentication-policy entry pointing at another document fails closed',
+testFiles('an authentication-policy entry pointing at another document is rejected',
   bothManifests((manifest) => {
     const entry = manifest.entries.find((candidate: any) => candidate.identifier === AUTH_ENTRY_ID);
     entry.url = 'https://jaredsburrows.com/index.md';
@@ -594,32 +594,32 @@ testFiles('an authentication-policy entry pointing at another document fails clo
   1, 'rather than /auth.md');
 
 // --- auth.md must say whether /mcp needs credentials.
-testFiles('auth.md with its /mcp section removed fails closed while a card is published',
+testFiles('auth.md with its /mcp section removed is rejected while a card is published',
   { 'auth.md': originalAuthMd.replace(/\n## The MCP server[\s\S]*$/, '\n') },
   1, 'auth.md never mentions /mcp');
 
-testFiles('a robots.txt Agentmap with a ../ traversal out of the repo fails closed',
+testFiles('a robots.txt Agentmap with a ../ traversal out of the repo is rejected',
   { 'robots.txt': originalRobots.replace(/^Agentmap:.*$/m, `Agentmap: https://jaredsburrows.com${TRAVERSAL}`) },
   1, `robots.txt Agentmap references missing file ${TRAVERSAL}`);
 
-testFiles('an api-catalog href with a ../ traversal out of the repo fails closed',
+testFiles('an api-catalog href with a ../ traversal out of the repo is rejected',
   {
     '.well-known/api-catalog': fs.readFileSync(path.join(repoRoot, '.well-known/api-catalog'), 'utf8')
       .replace('https://jaredsburrows.com/api/openapi.json', `https://jaredsburrows.com${TRAVERSAL}`),
   },
   1, `.well-known/api-catalog entry 1 references missing file ${TRAVERSAL}`);
 
-testFiles('a JSON-LD same-origin URL with a ../ traversal out of the repo fails closed', {
+testFiles('a JSON-LD same-origin URL with a ../ traversal out of the repo is rejected', {
   'index.html': mutateJsonLd((body) =>
     body.replace(/("image"\s*:\s*"https:\/\/jaredsburrows\.com)\/[^"]+"/, `$1${TRAVERSAL}"`)),
 }, 1, `index.html JSON-LD block 1 references missing file ${TRAVERSAL}`);
 
-testFiles('a JSON-LD image with a percent-encoded traversal fails closed', {
+testFiles('a JSON-LD image with a percent-encoded traversal is rejected', {
   'index.html': mutateJsonLd((body) =>
     body.replace(/("image"\s*:\s*"https:\/\/jaredsburrows\.com)\/[^"]+"/, `$1${ENCODED_TRAVERSAL}"`)),
 }, 1, 'escapes the site root');
 
-testFiles('an og:image with a ../ traversal out of the repo fails closed', {
+testFiles('an og:image with a ../ traversal out of the repo is rejected', {
   'index.html': originalIndexHtml.replace(
     /(property="og:image" content="https:\/\/jaredsburrows\.com)\/[^"]+"/,
     `$1${TRAVERSAL}"`),
@@ -644,11 +644,11 @@ for (const [origin, why, jsonOrigin = origin] of [
   ['https://jaredsburrows.com:443', 'the default port spelled out, which is the same origin'],
   ['https:/\\jaredsburrows.com', 'a backslash separator, which the URL parser normalises to /', 'https:/\\\\jaredsburrows.com'],
 ]) {
-  testFiles(`an og:image of ${origin}${GONE} fails closed (${why})`,
+  testFiles(`an og:image of ${origin}${GONE} is rejected (${why})`,
     { 'index.html': withOgImage(`${origin}${GONE}`) },
     1, `index.html references missing file ${GONE}`);
 
-  testFiles(`a JSON-LD image of ${origin}${GONE} fails closed (${why})`,
+  testFiles(`a JSON-LD image of ${origin}${GONE} is rejected (${why})`,
     { 'index.html': withJsonLdImage(`${jsonOrigin}${GONE}`) },
     1, `index.html JSON-LD block 1 references missing file ${GONE}`);
 }
@@ -673,7 +673,7 @@ for (const offOrigin of [
 testFiles('a description that starts with a word and a colon is still prose',
   withDescription('Android: Kotlin, Gradle, and //100% coverage.'), 0);
 
-testFiles('an api-catalog href of //jaredsburrows.com/api/nope.json fails closed', {
+testFiles('an api-catalog href of //jaredsburrows.com/api/nope.json is rejected', {
   '.well-known/api-catalog': originalCatalog.replace(
     'https://jaredsburrows.com/api/openapi.json', '//jaredsburrows.com/api/nope.json'),
 }, 1, '.well-known/api-catalog entry 1 references missing file /api/nope.json');
@@ -683,7 +683,7 @@ testFiles('an api-catalog href on a lookalike host is not checked against this t
     'https://jaredsburrows.com/api/openapi.json', 'https://jaredsburrows.com.evil.test/api/nope.json'),
 }, 0);
 
-testFiles('a robots.txt Agentmap of //jaredsburrows.com/.well-known/nope.json fails closed', {
+testFiles('a robots.txt Agentmap of //jaredsburrows.com/.well-known/nope.json is rejected', {
   'robots.txt': originalRobots.replace(/^Agentmap:.*$/m, 'Agentmap: //jaredsburrows.com/.well-known/nope.json'),
 }, 1, 'robots.txt Agentmap references missing file /.well-known/nope.json');
 
@@ -703,7 +703,7 @@ for (const [breakout, why] of [
   ['<!-->', 'an abrupt-closed empty comment, caught by the <!-- branch'],
   ['<!--->', 'the same with the dash the comment-start-dash state swallows'],
 ]) {
-  testFiles(`a JSON-LD string containing ${breakout} fails closed (${why})`, {
+  testFiles(`a JSON-LD string containing ${breakout} is rejected (${why})`, {
     'index.html': addJsonLdField(`"alternateName": "x${breakout}<script>alert(1)<\\/script>"`),
   }, 1, 'index.html JSON-LD block 1 contains a sequence that ends the script element early');
 }
@@ -736,17 +736,17 @@ assert.ok(originalIndexHtml.includes(ALTERNATE_LINK),
 assert.ok(/^\s+Vary:\s*Accept\b/m.test(originalHeaders),
   'fixture assumption broken: _headers no longer sets Vary: Accept');
 
-testFiles('a missing index.md fails closed', { 'index.md': null }, 1, 'index.md is missing');
+testFiles('a missing index.md is rejected', { 'index.md': null }, 1, 'index.md is missing');
 
-testFiles('index.md with front matter ahead of the H1 fails closed',
+testFiles('index.md with front matter ahead of the H1 is rejected',
   { 'index.md': `---\ntitle: Jared Burrows\n---\n\n${originalIndexMd}` },
   1, 'does not start with an ATX H1');
 
-testFiles('index.md whose title is an H2 fails closed',
+testFiles('index.md whose title is an H2 is rejected',
   { 'index.md': originalIndexMd.replace(/^#[ \t]+/, '## ') },
   1, 'does not start with an ATX H1');
 
-testFiles('a talk added to talks.js and api/talks.json but not index.md fails closed', (() => {
+testFiles('a talk added to talks.js and api/talks.json but not index.md is rejected', (() => {
   const talk = { date: '2018-01-01', title: 'Unpublished Twin Talk', where: 'Nowhere', location: 'Nowhere, USA' };
   return {
     'static/js/talks.js': originalTalksJs.replace('window.TALKS = [',
@@ -755,24 +755,24 @@ testFiles('a talk added to talks.js and api/talks.json but not index.md fails cl
   };
 })(), 1, 'does not list the talk "Unpublished Twin Talk"');
 
-testFiles('a talk deleted from index.md alone fails closed',
+testFiles('a talk deleted from index.md alone is rejected',
   { 'index.md': originalIndexMd.split('\n').filter((line) => !line.includes('Make Your Build Great Again')).join('\n') },
   1, 'does not list the talk "Make Your Build Great Again"');
 
-testFiles('index.html without the rel=alternate markdown link fails closed',
+testFiles('index.html without the rel=alternate markdown link is rejected',
   { 'index.html': originalIndexHtml.replace(ALTERNATE_LINK, '') },
   1, 'no <link rel="alternate" type="text/markdown">');
 
-testFiles('the rel=alternate link in the body rather than the head fails closed',
+testFiles('the rel=alternate link in the body rather than the head is rejected',
   { 'index.html': originalIndexHtml.replace(ALTERNATE_LINK, '').replace('<body>', `<body>\n    ${ALTERNATE_LINK}`) },
   1, 'no <link rel="alternate" type="text/markdown">');
 
 // The link names a real file, so the missing-file check does not catch it.
-testFiles('the rel=alternate link pointing at another markdown file fails closed',
+testFiles('the rel=alternate link pointing at another markdown file is rejected',
   { 'index.html': originalIndexHtml.replace(ALTERNATE_LINK, ALTERNATE_LINK.replace('/index.md', '/auth.md')) },
   1, 'does not point at /index.md');
 
-testFiles('dropping Vary: Accept from the "/" rule fails closed',
+testFiles('dropping Vary: Accept from the "/" rule is rejected',
   { '_headers': originalHeaders.split('\n').filter((line) => line.trim() !== 'Vary: Accept').join('\n') },
   1, 'does not set Vary: Accept');
 
@@ -786,23 +786,23 @@ assert.equal(originalHeaders.split(COOP_LINE).length, 2,
 assert.ok(originalHeaders.includes('\n/\n'),
   'fixture assumption broken: _headers no longer has a "/" rule to move COOP onto');
 
-testFiles('dropping COOP from the "/*" rule fails closed',
+testFiles('dropping COOP from the "/*" rule is rejected',
   { '_headers': originalHeaders.replace(COOP_LINE, '') },
   1, 'must set Cross-Origin-Opener-Policy: same-origin');
 
 // same-origin-allow-popups is weaker: it keeps the opener for windows this site opens.
-testFiles('a weaker COOP value fails closed',
+testFiles('a weaker COOP value is rejected',
   { '_headers': originalHeaders.replace(COOP_LINE, '  Cross-Origin-Opener-Policy: same-origin-allow-popups\n') },
   1, 'must set Cross-Origin-Opener-Policy: same-origin');
 
-testFiles('COOP moved off "/*" onto "/" alone fails closed',
+testFiles('COOP moved off "/*" onto "/" alone is rejected',
   { '_headers': originalHeaders.replace(COOP_LINE, '').replace('\n/\n', '\n/\n  Cross-Origin-Opener-Policy: same-origin\n') },
   1, 'must set Cross-Origin-Opener-Policy: same-origin');
 
 // Header names are case-insensitive, so a lowercase one joins the value from /* too.
 assert.ok(originalHeaders.includes('\n/api/*\n'),
   'fixture assumption broken: _headers no longer has an "/api/*" rule to override COOP on');
-testFiles('a lowercase COOP override on "/api/*" fails closed',
+testFiles('a lowercase COOP override on "/api/*" is rejected',
   { '_headers': originalHeaders.replace('\n/api/*\n', '\n/api/*\n  cross-origin-opener-policy: unsafe-none\n') },
   1, ['Only "/*" may set it', 'Cross-Origin-Opener-Policy is set by overlapping rules /* and /api/*']);
 
@@ -820,7 +820,7 @@ for (const header of [
   'cross-origin-embedder-policy: require-corp',
   'CROSS-ORIGIN-RESOURCE-POLICY: same-site',
 ]) {
-  testFiles(`${header} on "/*" fails closed`,
+  testFiles(`${header} on "/*" is rejected`,
     { '_headers': originalHeaders.replace(COOP_LINE, `${COOP_LINE}  ${header}\n`) },
     1, `sets ${header.split(':')[0]}`);
 }
@@ -835,21 +835,21 @@ assert.ok(originalHeaders.includes(API_INDEX_RULE),
 assert.strictEqual(originalHeaders.split(HTML_CONTENT_TYPE).length - 1, 4,
   'fixture assumption broken: _headers sets the HTML Content-Type somewhere other than /, /api/, /blog/ and /blog/2*');
 
-testFiles('dropping the charset Content-Type from the "/" rule fails closed',
+testFiles('dropping the charset Content-Type from the "/" rule is rejected',
   { '_headers': originalHeaders.replace(`  Vary: Accept\n${HTML_CONTENT_TYPE}\n`, '  Vary: Accept\n') },
   1, '"/" rule does not set "Content-Type: text/html; charset=utf-8"');
 
-testFiles('dropping the /api/ rule fails closed',
+testFiles('dropping the /api/ rule is rejected',
   { '_headers': originalHeaders.replace(API_INDEX_RULE, '\n') },
   1, '"/api/" rule does not set "Content-Type: text/html; charset=utf-8"');
 
 // Cloudflare already sends a bare text/html, so this changes nothing.
-testFiles('a charset-less Content-Type on /api/ fails closed',
+testFiles('a charset-less Content-Type on /api/ is rejected',
   { '_headers': originalHeaders.replace(API_INDEX_RULE, '\n/api/\n  Content-Type: text/html\n') },
   1, '"/api/" rule does not set "Content-Type: text/html; charset=utf-8"');
 
 // /api/* also matches the JSON files, which are not HTML.
-testFiles('the charset Content-Type on /api/* instead of /api/ fails closed',
+testFiles('the charset Content-Type on /api/* instead of /api/ is rejected',
   { '_headers': originalHeaders.replace(API_INDEX_RULE, '\n')
     .replace('/api/*\n  Cache-Control: public, max-age=3600', `/api/*\n  Cache-Control: public, max-age=3600\n${HTML_CONTENT_TYPE}`) },
   1, '"/api/" rule does not set "Content-Type: text/html; charset=utf-8"');
@@ -860,23 +860,23 @@ const HOMEPAGE_RULE = '\n/\n  Link: </static/css/home.css>; rel=preload; as=styl
 assert.ok(originalHeaders.includes(HOMEPAGE_RULE),
   'fixture assumption broken: the _headers "/" rule no longer starts with the home.css preload');
 
-testFiles('a positive max-age on the "/" rule fails closed',
+testFiles('a positive max-age on the "/" rule is rejected',
   { '_headers': originalHeaders.replace(HOMEPAGE_RULE, '\n/\n  Cache-Control: public, max-age=3600\n  Link: </static/css/home.css>; rel=preload; as=style') },
   1, "Cloudflare's cache ignores Vary");
 
-testFiles('a positive s-maxage on the "/" rule fails closed',
+testFiles('a positive s-maxage on the "/" rule is rejected',
   { '_headers': originalHeaders.replace(HOMEPAGE_RULE, '\n/\n  Cache-Control: public, s-maxage=60\n  Link: </static/css/home.css>; rel=preload; as=style') },
   1, "Cloudflare's cache ignores Vary");
 
 // /* matches / too. The other Cache-Control lines are removed, so that only this check fails.
-testFiles('a positive max-age on a glob that also matches "/" fails closed',
+testFiles('a positive max-age on a glob that also matches "/" is rejected',
   { '_headers': `${originalHeaders.split('\n').filter((line) => !line.trim().startsWith('Cache-Control:')).join('\n')}`
       .replace('/*\n  X-Content-Type-Options: nosniff', '/*\n  Cache-Control: public, max-age=3600\n  X-Content-Type-Options: nosniff') },
   1, "Cloudflare's cache ignores Vary");
 
 // The grammar allows only digits, but some caches read these as a number.
 for (const ttl of ['60.0', '+600', '6e2', '0x10']) {
-  testFiles(`a max-age of "${ttl}" on the "/" rule fails closed`,
+  testFiles(`a max-age of "${ttl}" on the "/" rule is rejected`,
     { '_headers': originalHeaders.replace(HOMEPAGE_RULE, `\n/\n  Cache-Control: public, max-age=${ttl}\n  Link: </static/css/home.css>; rel=preload; as=style`) },
     1, "Cloudflare's cache ignores Vary");
 }
@@ -896,7 +896,7 @@ const HOMEPAGE_TTL_FORMS = [
   ['a far-future Expires', 'Expires: Thu, 31 Dec 2099 23:59:59 GMT'],
 ];
 for (const [what, header] of HOMEPAGE_TTL_FORMS) {
-  testFiles(`${what} on the "/" rule fails closed`,
+  testFiles(`${what} on the "/" rule is rejected`,
     { '_headers': originalHeaders.replace(HOMEPAGE_RULE, `\n/\n  ${header}\n  Link: </static/css/home.css>; rel=preload; as=style`) },
     1, "Cloudflare's cache ignores Vary");
 }
@@ -922,12 +922,12 @@ testFiles('the unmodified TTLs on /static/* and /api/* still pass',
 // --- index.md is written by hand, so it must match the files it repeats.
 assert.ok(SUMMARY_BLOCKQUOTE.join('\n').includes('mobile and cloud products'),
   'fixture assumption broken: the summary blockquote no longer says "mobile and cloud products"');
-testFiles('editing the twin summary away from the meta description fails closed',
+testFiles('editing the twin summary away from the meta description is rejected',
   { 'index.md': originalIndexMd.replace('mobile and cloud products', 'mobile products') },
   1, "summary blockquote is not index.html's meta description");
 
-testFiles('editing the meta description away from the twin summary fails closed',
-  { 'index.html': originalIndexHtml.replace(META_DESCRIPTION, 'Jared Burrows — software engineer.') },
+testFiles('editing the meta description away from the twin summary is rejected',
+  { 'index.html': originalIndexHtml.replace(META_DESCRIPTION, 'Jared Burrows, software engineer.') },
   1, "summary blockquote is not index.html's meta description");
 
 // Markdown renders a line break in a blockquote as a space.
@@ -935,12 +935,12 @@ testFiles('re-wrapping the twin summary onto one line passes',
   { 'index.md': originalIndexMd.replace(SUMMARY_BLOCKQUOTE.join('\n'), `> ${META_DESCRIPTION}`) },
   0);
 
-testFiles('a summary that is no longer a blockquote fails closed',
+testFiles('a summary that is no longer a blockquote is rejected',
   { 'index.md': originalIndexMd.replace(SUMMARY_BLOCKQUOTE.join('\n'),
     SUMMARY_BLOCKQUOTE.map((line) => line.replace(/^>[ \t]?/, '')).join('\n')) },
   1, 'has no summary blockquote under its H1');
 
-testFiles('a talk deleted from talks.js but left in index.md fails closed', (() => {
+testFiles('a talk deleted from talks.js but left in index.md is rejected', (() => {
   const remaining = JSON.parse(originalTalksJson).talks.filter((talk: Talk) => talk.title !== 'Make Your Build Great Again');
   assert.strictEqual(remaining.length, JSON.parse(originalTalksJson).talks.length - 1,
     'fixture assumption broken: talks.js no longer publishes "Make Your Build Great Again"');
@@ -951,11 +951,11 @@ testFiles('a talk deleted from talks.js but left in index.md fails closed', (() 
 })(), 1, 'lists a talk "Make Your Build Great Again" that static/js/talks.js does not publish');
 
 // Two talks share this title, so the headings are counted.
-testFiles('dropping one of the two same-titled talk headings fails closed',
+testFiles('dropping one of the two same-titled talk headings is rejected',
   { 'index.md': originalIndexMd.replace('### The Road to Single Dex\n\nGDG SF Meetup', 'GDG SF Meetup') },
   1, 'lists the talk "The Road to Single Dex" 1 time(s) but static/js/talks.js publishes it 2 time(s)');
 
-testFiles('a talk title kept only in prose outside the Talks section fails closed',
+testFiles('a talk title kept only in prose outside the Talks section is rejected',
   { 'index.md': `${originalIndexMd.replace('### Make Your Build Great Again\n\n', '')}\nSee also Make Your Build Great Again.\n` },
   1, 'does not list the talk "Make Your Build Great Again"');
 
@@ -963,30 +963,30 @@ testFiles('a talk title kept only in prose outside the Talks section fails close
 assert.ok(/^# /.test(originalLlmsTxt),
   'fixture assumption broken: llms.txt no longer starts with an ATX H1');
 
-testFiles('a missing llms.txt fails closed', { 'llms.txt': null }, 1, 'llms.txt is missing');
+testFiles('a missing llms.txt is rejected', { 'llms.txt': null }, 1, 'llms.txt is missing');
 
-testFiles('llms.txt with front matter ahead of the H1 fails closed',
+testFiles('llms.txt with front matter ahead of the H1 is rejected',
   { 'llms.txt': `---\ntitle: Jared Burrows\n---\n\n${originalLlmsTxt}` },
   1, 'does not start with an ATX H1');
 
-testFiles('llms.txt whose title is an H2 fails closed',
+testFiles('llms.txt whose title is an H2 is rejected',
   { 'llms.txt': originalLlmsTxt.replace(/^#[ \t]+/, '## ') },
   1, 'does not start with an ATX H1');
 
-testFiles('llms.txt losing its summary blockquote fails closed',
+testFiles('llms.txt losing its summary blockquote is rejected',
   { 'llms.txt': originalLlmsTxt.replace(`${SUMMARY_BLOCKQUOTE.join('\n')}\n\n`, '') },
   1, 'has no summary blockquote under its H1');
 
-testFiles('llms.txt summary drifting from the meta description fails closed',
+testFiles('llms.txt summary drifting from the meta description is rejected',
   { 'llms.txt': originalLlmsTxt.replace(SUMMARY_BLOCKQUOTE.join('\n'),
     () => '> Android engineer. Speaker. Maintainer.') },
   1, 'is not index.html\'s meta description verbatim');
 
-testFiles('an absolute llms.txt link to a file that does not exist fails closed',
+testFiles('an absolute llms.txt link to a file that does not exist is rejected',
   { 'llms.txt': originalLlmsTxt.replace('/api/openapi.json', '/api/openapi-v2.json') },
   1, 'references missing file');
 
-testFiles('a root-relative llms.txt link to a file that does not exist fails closed',
+testFiles('a root-relative llms.txt link to a file that does not exist is rejected',
   { 'llms.txt': `${originalLlmsTxt}\n- [Ghost](/api/ghost.json): not a file this site serves.\n` },
   1, 'references missing file');
 
@@ -1123,7 +1123,7 @@ testFiles('a SKILL.md edited without updating the index digest fails, and names 
 testFiles('the same edit with the digest updated passes',
   withSkillMd(REWORDED_SKILL), 0);
 
-testFiles('a digest in upper-case hex fails closed',
+testFiles('a digest in upper-case hex is rejected',
   withSkillsIndex((index) => { index.skills[0].digest = index.skills[0].digest.toUpperCase().replace('SHA256', 'sha256'); }),
   1, 'hashes to');
 
@@ -1159,7 +1159,7 @@ testFiles('the same skill listed twice fails the build',
   withSkillsIndex((index) => { index.skills.push({ ...index.skills[0] }); }),
   1, 'repeats the name');
 
-testFiles('an archive entry fails closed, because nothing here can read inside one',
+testFiles('an archive entry is rejected, because nothing here can read inside one',
   withSkillsIndex((index) => { index.skills[0].type = 'archive'; }),
   1, 'Only "skill-md" is checked here');
 
@@ -1171,7 +1171,7 @@ testFiles('a skill entry with no url fails the build',
   withSkillsIndex((index) => { delete index.skills[0].url; }),
   1, 'has no url');
 
-testFiles('a skill hosted on another origin fails closed, because its digest cannot be checked',
+testFiles('a skill hosted on another origin is rejected, because its digest cannot be checked',
   withSkillsIndex((index) => { index.skills[0].url = `https://cdn.example.com${SKILL_URL}`; }),
   1, 'The digest can only be checked against a file in this tree');
 
@@ -1180,11 +1180,11 @@ testFiles('a skill url naming a file that does not exist fails the build',
   1, 'references missing file /.well-known/agent-skills/renamed/SKILL.md');
 
 // The URL parser removes the `..`, so this is reported as a missing file.
-testFiles('a skill url that walks out of the site with .. fails closed',
+testFiles('a skill url that walks out of the site with .. is rejected',
   withSkillsIndex((index) => { index.skills[0].url = TRAVERSAL; }),
   1, `references missing file ${ESCAPE_TARGET}`);
 
-testFiles('a skill url with a percent-encoded traversal fails closed',
+testFiles('a skill url with a percent-encoded traversal is rejected',
   withSkillsIndex((index) => { index.skills[0].url = ENCODED_TRAVERSAL; }),
   1, 'escapes the site root');
 

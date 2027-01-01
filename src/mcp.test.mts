@@ -53,7 +53,7 @@ test('talkId is unique even when two talks share a title', () => {
     '2017-06-22-the-road-to-single-dex',
   ]);
   assert.equal(new Set(ids).size, ids.length,
-    'two talks share the title "The Road to Single Dex" — the date is what separates them');
+    'two talks share the title "The Road to Single Dex", so the date must tell them apart');
 });
 
 test('talkId slugs punctuation and case away', () => {
@@ -93,7 +93,7 @@ test('talkSummary carries the links in the same shape the site uses', () => {
 
 test('talkSummary omits links a talk does not have', () => {
   const summary = talkSummary(TALKS[0]);
-  assert.equal('video' in summary, false, 'the GDG talk has no youtube id — omit, never null');
+  assert.equal('video' in summary, false, 'the GDG talk has no youtube id, so leave video out');
 });
 
 test('list_talks returns every talk, newest first', async () => {
@@ -238,7 +238,7 @@ test('an unknown method is method not found', async () => {
 test('a legacy initialize is rejected as an unknown method, not honoured', async () => {
   const error = await errorOf(rpc('initialize'), stubAssets());
   assert.equal(error.code, -32601,
-    'this server implements 2026-07-28 only — there is no handshake to answer');
+    'this server implements 2026-07-28 only, which has no handshake');
 });
 
 test('a non-2.0 jsonrpc field is an invalid request', async () => {

@@ -136,7 +136,7 @@ test('with scripting off, a stylesheet lays every panel open', () => {
   // home.css collapses .talk-panel, and only a click opens it.
   const overrides = [...document.querySelectorAll('head noscript style')].map((style) => style.textContent ?? '').join('\n');
   assert.equal(declared(overrides, '.talk-panel', 'grid-template-rows'), '1fr',
-    'index.html has no <noscript><style> opening .talk-panel — without JavaScript every abstract stays collapsed');
+    'index.html has no <noscript><style> opening .talk-panel. Without JavaScript every abstract stays collapsed');
 
   // The hidden toggle must not leave an empty column at either width.
   assert.equal(declared(overrides, '.talks .tg', 'display'), 'none', 'the toggle glyph is shown with scripting off');
