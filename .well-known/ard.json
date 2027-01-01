@@ -8,7 +8,7 @@
     {
       "identifier": "urn:air:jaredsburrows.com:api:talks",
       "displayName": "Talks API",
-      "description": "Read-only OpenAPI 3.1 description of the Talks API: one GET endpoint for Jared Burrows' conference talks and one for a health check, with no authentication.",
+      "description": "Read-only OpenAPI 3.1 description of the Talks API: two GET endpoints over Jared Burrows' conference talks and a static availability probe, with no authentication and no write surface.",
       "type": "application/openapi+json",
       "url": "https://jaredsburrows.com/api/openapi.json",
       "representativeQueries": [
@@ -20,7 +20,7 @@
     {
       "identifier": "urn:air:jaredsburrows.com:data:talks",
       "displayName": "Talks dataset",
-      "description": "The talks as JSON, newest first. Each has a date, title and venue, and may have a location, event link, abstract, Speaker Deck id and YouTube id.",
+      "description": "The talk data itself: a JSON object holding a talks array, newest first, where each talk carries its date, title, venue, location, event link, abstract paragraphs and \u2014 where they exist \u2014 Speaker Deck and YouTube ids.",
       "type": "application/json",
       "url": "https://jaredsburrows.com/api/talks.json",
       "representativeQueries": [
@@ -31,7 +31,7 @@
     {
       "identifier": "urn:air:jaredsburrows.com:content:homepage",
       "displayName": "Homepage in Markdown",
-      "description": "The homepage as Markdown: the summary, links to other sites, work experience, open-source projects and talks. The site root returns the same file to a request whose Accept header names text/markdown.",
+      "description": "The homepage as Markdown rather than HTML: the same summary, elsewhere links, work experience, open-source projects and talks the browser page renders, with none of the markup, analytics or embeds. The site root serves these bytes too, to a request whose Accept names text/markdown.",
       "type": "text/markdown",
       "url": "https://jaredsburrows.com/index.md",
       "representativeQueries": [
@@ -48,7 +48,7 @@
     {
       "identifier": "urn:air:jaredsburrows.com:policy:auth",
       "displayName": "Authentication policy",
-      "description": "The authentication policy, in Markdown. Nothing here needs authentication. Covers the API, the MCP server at /mcp, the OAuth metadata and the Authorization header (don't send one).",
+      "description": "The origin's authentication policy, in Markdown: none is required, offered or possible. Covers the public API, the MCP server at /mcp, why the OAuth metadata published here lists nothing as supported, and what to send in Authorization (nothing).",
       "type": "text/markdown",
       "url": "https://jaredsburrows.com/auth.md",
       "representativeQueries": [

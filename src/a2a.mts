@@ -199,7 +199,7 @@ export async function dispatch(body: unknown, env: Env): Promise<Dispatched> {
     case 'DeleteTaskPushNotificationConfig':
       return failure(PUSH_NOTIFICATION_NOT_SUPPORTED, 'This agent does not send push notifications.');
     case 'GetExtendedAgentCard':
-      return failure(EXTENDED_CARD_NOT_CONFIGURED, 'There is no extended card. See /.well-known/agent-card.json.');
+      return failure(EXTENDED_CARD_NOT_CONFIGURED, 'There is no extended card; /.well-known/agent-card.json is the whole description.');
     default:
       return failure(METHOD_NOT_FOUND, `This agent does not implement ${request.method}.`);
   }

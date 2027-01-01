@@ -20,7 +20,7 @@
         {
           "href": "https://jaredsburrows.com/api/health.json",
           "type": "application/json",
-          "title": "Health check"
+          "title": "Availability probe"
         }
       ]
     }

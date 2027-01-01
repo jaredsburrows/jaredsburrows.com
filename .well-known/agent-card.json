@@ -1,6 +1,6 @@
 {
   "name": "Jared Burrows' talks",
-  "description": "Read-only agent for Jared Burrows' conference talks. Send it a message and it replies with the talks, newest first, or with one talk in full if the message names a talk id. It has no tasks, streaming, push notifications or authentication.",
+  "description": "Read-only agent over Jared Burrows' conference talks. Send it a message and it replies with the talks, newest first, or with one talk in full when the message names a talk id. It answers every message directly: no tasks, no streaming, no push notifications, and no authentication.",
   "supportedInterfaces": [
     {
       "url": "https://jaredsburrows.com/a2a",
