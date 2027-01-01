@@ -7,7 +7,6 @@
 .idea
 .team
 .wrangler
-docs
 node_modules
 posts
 src

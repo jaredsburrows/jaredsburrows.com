@@ -463,13 +463,13 @@ preload — busts the cache immediately if that ever matters.
 
 `static/image/social-card.jpg` is the 1200×630 picture a shared link previews
 with (`og:image` and `twitter:image` on both pages). Its source is
-`docs/social-card.html`: a page laid out with the site's fonts and dark-theme
+`.github/social-card.html`: a page laid out with the site's fonts and dark-theme
 colors, never served, that exists to be photographed. Any Chromium will do:
 
 ```
 chromium --headless --hide-scrollbars --force-device-scale-factor=1 \
   --window-size=1200,630 --screenshot=/tmp/social-card.png \
-  "file://$PWD/docs/social-card.html"
+  "file://$PWD/.github/social-card.html"
 magick /tmp/social-card.png -strip -sampling-factor 4:4:4 -quality 90 static/image/social-card.jpg
 ```
 
