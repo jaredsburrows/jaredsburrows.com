@@ -1,11 +1,5 @@
-// Unit tests for src/oauth.mts — the two endpoints the OAuth metadata names.
-//
-// They exist so that metadata is true, and they are safe to publish for one
-// reason: neither can be made to do anything. These cases are that claim, held
-// to the things an authorization endpoint and a token endpoint are attacked
-// through — a redirect URI, a request body, a cache — and to the two documents
-// that describe them, which are read from the tree so the code and its
-// description cannot drift apart unnoticed.
+// Unit tests for src/oauth.mts. They also compare the endpoints with the
+// published metadata.
 //
 // Run: node --test src/oauth.test.mts
 
@@ -19,7 +13,7 @@ const ORIGIN = 'https://jaredsburrows.com';
 const metadata = JSON.parse(fs.readFileSync(
   new URL('../.well-known/oauth-authorization-server', import.meta.url), 'utf8'));
 
-/** The response for a request to one of the endpoints; fails if the path is not handled. */
+/** The response from one of the endpoints. Fails if the path is not handled. */
 const answer = (path: string, init?: RequestInit): Response => {
   const response = handleOAuth(new Request(`${ORIGIN}${path}`, init));
   assert.ok(response, `${path} was not handled`);
@@ -38,9 +32,7 @@ test('the endpoints handled here are the ones the metadata names', () => {
   assert.equal(metadata.service_documentation, AUTH_POLICY);
 });
 
-// --- The authorization endpoint. An open redirect is the classic way one of
-// these is abused: a link on a trusted domain that lands on an attacker's page.
-// This one cannot be, whatever it is sent.
+// The authorization endpoint must never become an open redirect.
 const AUTHORIZE_QUERIES = [
   '',
   '?response_type=code&client_id=agent&redirect_uri=https%3A%2F%2Fevil.example%2Fcb&state=xyz',
@@ -83,8 +75,7 @@ test('the authorization endpoint also answers POST and HEAD, and no other method
   }
 });
 
-// --- The token endpoint. The metadata lists no grant types, so every grant is
-// unsupported — including the ones a real server would accept.
+// The token endpoint refuses every grant, including ones a real server accepts.
 const GRANTS: Array<Record<string, string>> = [
   { grant_type: 'authorization_code', code: 'abc', redirect_uri: 'https://evil.example/cb', client_id: 'agent' },
   { grant_type: 'client_credentials', client_id: 'agent', client_secret: 'hunter2' },
@@ -121,8 +112,6 @@ test('the token refusal is JSON, uncacheable, and readable from a browser', () =
     'a challenge would tell a client that credentials could work here');
 });
 
-// The answer cannot depend on the body, so the body is never read — which is
-// what bounds the work an anonymous POST can cause, whatever it sends.
 test('the token endpoint never reads the request body', async () => {
   for (const body of ['{not form data', 'x'.repeat(1 << 20)]) {
     const request = new Request(`${ORIGIN}${TOKEN_PATH}`, {
@@ -143,8 +132,6 @@ test('the token endpoint answers only POST', () => {
   }
 });
 
-// Exact matches, like the routes in wrangler.jsonc: everything else under
-// /oauth/ belongs to the asset router, the key set included.
 test('paths that are not one of the two endpoints are not handled', () => {
   for (const path of ['/oauth', '/oauth/', '/oauth/jwks.json', '/oauth/token/', '/oauth/authorize/x',
     '/oauth/tokens', '/OAuth/token', '/', '/mcp']) {

@@ -1,23 +1,13 @@
-// Unit tests for src/worker.mts — the content negotiation that decides whether
-// `/` is HTML or Markdown. This is the half of the feature a deploy cannot tell
-// you about: the wrong answer here is invisible in a browser (it looks like the
-// site always worked) and wrong for every agent, or — far worse — right for
-// agents and wrong for browsers, which would serve Googlebot a page with no
-// HTML in it. The truth table below is the contract; `npx wrangler dev` then
-// proves the same answers end to end against the real asset router.
+// Unit tests for src/worker.mts, with a stub for the asset router.
 //
 // Run: node --test src/worker.test.mts
-//
-// The Worker is imported directly, stub `env.ASSETS` and all: nothing in it
-// imports a `cloudflare:` module or touches global state at load time, so Node
-// can execute the same code Cloudflare runs.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import worker, { addScriptNonce, wantsMarkdown, varyWithAccept } from './worker.mts';
 
-// Each row is [Accept header, expected answer, why this row exists].
+// Each row is [Accept header, expected answer, reason].
 const TRUTH_TABLE: ReadonlyArray<readonly [string | null | undefined, boolean, string]> = [
   ['text/markdown', true, 'the scanner probe, and the simplest thing an agent can send'],
   ['text/markdown, text/html', true, 'equally preferred is preferred enough — markdown wins ties'],
@@ -41,8 +31,7 @@ const TRUTH_TABLE: ReadonlyArray<readonly [string | null | undefined, boolean, s
   [null, false, 'no Accept header at all'],
   [undefined, false, 'the same, as the Headers API can report it'],
 
-  // B2: one media type, two q-values, no answer. Both orders must give the same
-  // one, and the only order-independent answer that is never unsafe is HTML.
+  // The same type with two q-values. The order must not change the answer.
   ['text/markdown,text/markdown;q=0', false, 'named twice with disagreeing q — ambiguous, so HTML'],
   ['text/markdown;q=0,text/markdown', false, 'the same header reordered must not flip the answer'],
   ['text/markdown;q=0.9,text/markdown;q=0.1', false, 'ambiguous even when both q-values are non-zero'],
@@ -70,18 +59,11 @@ test('varyWithAccept preserves what is already there', () => {
   assert.equal(varyWithAccept('*'), '*', 'Vary: * already says "never reuse this" — do not weaken it');
 });
 
-/**
- * A stand-in for the `assets` binding.
- *
- * @param files Response per site-absolute path.
- */
+/** A stand-in for the `assets` binding, with one response per path. */
 const stubAssets = (files: Record<string, Response>): {
-  // The `fetch` signature is the binding's, not the narrower one this stub
-  // happens to be called with -- a stub that accepted less than the real thing
-  // would typecheck the Worker against a binding that does not exist.
   ASSETS: { fetch: (input: Request | URL | string) => Promise<Response> };
   requests: Request[];
-  /** What the stub was built from, so one stub can be extended into another. */
+  /** The responses the stub was built from, so a test can extend them. */
   files: Record<string, Response>;
 } => {
   const requests: Request[] = [];
@@ -94,9 +76,7 @@ const stubAssets = (files: Record<string, Response>): {
         requests.push(request);
         const response = files[new URL(request.url).pathname];
         if (!response) return new Response('not found', { status: 404 });
-        // The real asset router revalidates, which is the whole point of
-        // forwarding the conditional headers: a matching If-None-Match comes
-        // back as a bodyless 304 carrying the validators and nothing else.
+        // Like the real asset router, answer a matching If-None-Match with a 304.
         const etag = response.headers.get('etag');
         const conditional = (request.headers.get('if-none-match') ?? '')
           .split(',').map((candidate) => candidate.trim()).filter(Boolean);
@@ -111,9 +91,8 @@ const stubAssets = (files: Record<string, Response>): {
   };
 };
 
-// Distinct validators, because the two representations are different documents:
-// an ETag handed out for one must never satisfy a conditional request for the
-// other, or a cache would be told its HTML is current when it asked for markdown.
+// The two versions of the homepage are different documents, so an ETag from one
+// must not match the other.
 const HTML_ETAG = '"index-html"';
 const MARKDOWN_ETAG = '"index-md"';
 
@@ -125,11 +104,8 @@ const HTML = new Response('<!DOCTYPE html>', {
     'cache-control': 'public, max-age=0, must-revalidate',
   },
 });
-// The twin carries a TTL of its own here, because in production it can: the
-// markdown response is /index.md's headers republished under /, so every
-// _headers rule matching /index.md lands on the negotiated URL (SECURITY.md S6).
-// Nothing in _headers gives it one today; these tests are what stops it
-// mattering if one is ever added.
+// `_headers` sets no TTL on /index.md today. This one has a TTL to prove that it
+// would not end up on /.
 const MARKDOWN = new Response('# Jared Burrows\n', {
   headers: {
     'content-type': 'text/markdown; charset=utf-8',
@@ -139,7 +115,7 @@ const MARKDOWN = new Response('# Jared Burrows\n', {
   },
 });
 
-/** The Workers Assets default, and the only Cache-Control / may answer with. */
+/** The only Cache-Control the asset router and the markdown may send for /. */
 const UNCACHEABLE = 'public, max-age=0, must-revalidate';
 
 const homepage = () => stubAssets({ '/': HTML, '/index.md': MARKDOWN });
@@ -160,8 +136,6 @@ test('/ with Accept: text/markdown is answered with the twin', async () => {
     'the twin names / as canonical, and none of the HTML page\'s preloads come with it');
   assert.equal(await response.text(), '# Jared Burrows\n');
 
-  // One subrequest, for the twin, with a neutral Accept: this fetch names an
-  // exact file, so nothing downstream should negotiate it a second time.
   assert.equal(env.requests.length, 1);
   assert.equal(new URL(env.requests[0].url).pathname, '/index.md');
   assert.equal(env.requests[0].headers.get('accept'), '*/*');
@@ -221,8 +195,7 @@ test('the HTML ETag does not satisfy a conditional markdown request', async () =
     headers: { accept: 'text/markdown', 'if-none-match': HTML_ETAG },
   }), env);
 
-  // The two representations share a URL but not a validator. Answering 304 here
-  // would leave the client serving HTML it believes is the markdown homepage.
+  // A 304 would leave the client with HTML that it takes for markdown.
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('etag'), MARKDOWN_ETAG);
   assert.equal(await response.text(), '# Jared Burrows\n');
@@ -288,7 +261,7 @@ test('a 304 the asset router sends unasked is handed back with no body', async (
   });
   const response = await worker.fetch(new Request('https://jaredsburrows.com/'), env);
 
-  // Re-wrapping a 304 with a body throws, which would turn it into a 500.
+  // Building a 304 with a body throws, which would turn it into a 500.
   assert.equal(response.status, 304);
   assert.equal(response.headers.get('etag'), '"abc"');
   assert.equal(response.headers.get('vary'), 'Accept', '_headers is what puts Vary on this one');
@@ -337,8 +310,7 @@ test('paths other than / are passed straight through', async () => {
     headers: { accept: 'text/markdown' },
   }), env);
 
-  // In production run_worker_first: ["/"] means this request never reaches the
-  // Worker at all; if it ever does, it must still be an ordinary asset serve.
+  // In production the asset router answers this path without the Worker.
   assert.equal(response.headers.get('content-type'), 'text/css');
   assert.equal(response.headers.get('cache-control'), 'public, max-age=3600',
     'only / has two representations, so the uncacheable pin must not reach the TTLs _headers sets');
@@ -352,14 +324,11 @@ test('the HTML branch keeps the cache headers the asset router gave it', async (
     headers: { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
   }), env);
 
-  // Nothing is pinned here: this response is / answering as itself, so its
-  // Cache-Control arrives from the asset router and _headers, and a TTL wrongly
-  // added there is validate-site.ts's half of the same invariant.
+  // The Worker does not set this one. validate-site.ts checks `_headers` for a
+  // TTL on /.
   assert.equal(response.headers.get('cache-control'), UNCACHEABLE);
 });
-// --- /404: the not-found page asked for by name. The asset router serves it
-// there as an ordinary page, with a 200, so the one URL that says "Page not
-// found" was the one that reported success.
+// The asset router serves the not-found page at /404 with a 200.
 const NOT_FOUND_ETAG = '"404-html"';
 const notFoundAsset = () => stubAssets({
   '/404': new Response('<!DOCTYPE html><title>404: Page not found</title>', {
@@ -383,8 +352,7 @@ test('/404 is answered with the not-found page under a 404 status', async () => 
   assert.equal(response.headers.get('vary'), null, '/404 has one representation; only / varies on Accept');
 });
 
-// A 304 says "what you hold for this URL is current" — a success, with no body
-// to put under a 404. The conditionals are not forwarded, so it cannot happen.
+// A 304 would tell the client that its copy of /404 is good.
 test('a conditional request for /404 is still answered 404, never 304', async () => {
   const env = notFoundAsset();
   const response = await worker.fetch(new Request('https://jaredsburrows.com/404', {
@@ -418,8 +386,6 @@ test('/404 does not negotiate markdown', async () => {
   assert.deepEqual(env.requests.map((request) => new URL(request.url).pathname), ['/404']);
 });
 
-// The asset router answers a write to an asset with 405. That is its answer to
-// give: re-labelling it 404 would tell the client the method was fine.
 test('a method other than GET or HEAD on /404 is left to the asset router', async () => {
   const env = stubAssets({ '/404': new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } }) });
   const response = await worker.fetch(new Request('https://jaredsburrows.com/404', { method: 'POST' }), env);
@@ -429,8 +395,6 @@ test('a method other than GET or HEAD on /404 is left to the asset router', asyn
   assert.equal(env.requests[0].method, 'POST');
 });
 
-// Anything but the page itself is not this branch's to dress up: a redirect or
-// an error from the router goes back as the router sent it.
 test('a /404 the asset router does not answer 200 is passed through unchanged', async () => {
   const env = stubAssets({ '/404': new Response(null, { status: 307, headers: { location: '/somewhere' } }) });
   const response = await worker.fetch(new Request('https://jaredsburrows.com/404'), env);
@@ -439,8 +403,8 @@ test('a /404 the asset router does not answer 200 is passed through unchanged', 
   assert.equal(response.headers.get('location'), '/somewhere');
 });
 
-// --- The CSP nonce. Cloudflare injects an inline script into HTML and copies
-// a nonce onto it from the CSP response header, if there is one.
+// Cloudflare injects an inline script into HTML pages and copies the nonce from
+// the CSP response header onto it.
 const POLICY = "default-src 'self'; script-src 'self' 'sha256-abc='; style-src 'self'";
 const NONCED = /^default-src 'self'; script-src 'self' 'sha256-abc=' 'nonce-([A-Za-z0-9+/]{22}==)'; style-src 'self'$/;
 const page = (extra: Record<string, string> = {}) => new Response('<!DOCTYPE html>', {
@@ -480,8 +444,7 @@ test('the markdown homepage gets no nonce', async () => {
   assert.equal(response.headers.get('content-security-policy'), POLICY);
 });
 
-// S61: a 304 would leave the stored page on the policy it arrived with, since
-// an ETag covers the file and not its headers.
+// A 304 would send a new nonce that does not match the one in the stored page.
 test('an HTML page is always sent whole, with the current policy', async () => {
   const env = stubAssets({ '/': page({ etag: HTML_ETAG }), '/api/': page({ etag: HTML_ETAG }) });
   for (const path of ['/', '/api/']) {
@@ -492,7 +455,7 @@ test('an HTML page is always sent whole, with the current policy', async () => {
   }
 });
 
-// S62: a shared cache would hand one visitor's nonce to the next.
+// A shared cache could give one visitor's nonce to the next.
 test('a response with a nonce is private, for as long as it was cacheable', async () => {
   const env = stubAssets({
     '/': page({ 'cache-control': UNCACHEABLE }),
@@ -582,9 +545,8 @@ test('/ is unaffected by the second route', async () => {
   assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
 });
 
-// SECURITY.md S47: COOP is set only in _headers, on /*, which the asset router
-// applies to both /index.md and /. The Worker builds neither header set from
-// scratch, so it must carry the binding's value through on both branches.
+// `_headers` sets COOP on every path. The Worker has to pass it on for both
+// versions of the homepage.
 test('Cross-Origin-Opener-Policy from _headers survives both representations of /', async () => {
   const coop = { 'cross-origin-opener-policy': 'same-origin' };
   const env = () => stubAssets({
