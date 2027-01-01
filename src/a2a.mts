@@ -1,24 +1,12 @@
-// The A2A (Agent2Agent) endpoint at POST /a2a — the service URL that
-// /.well-known/agent-card.json names in `supportedInterfaces`.
+// The A2A (Agent2Agent) endpoint at POST /a2a, which
+// /.well-known/agent-card.json points to. It implements A2A 1.0 over JSON-RPC
+// and answers `SendMessage` from the same tools as the MCP server.
 //
-// A card is a claim about a URL. Publishing one that points at the 404 page
-// would pass a scanner and fail every agent that believed it, so the card ships
-// with the smallest server that makes it true: A2A 1.0 over the JSON-RPC
-// binding, answering `SendMessage` with the same talks the MCP server returns.
-// validate-site.ts pins the card's URL, binding, protocol version, agent
-// version and skill ids to the constants below.
+// Every answer is a single Message. There are no tasks, streams or push
+// notifications, so those methods return the errors the spec defines for them.
+// validate-site.ts checks that the card matches the constants below.
 //
-// Everything is answered in one synchronous Message. Nothing here creates a
-// Task, so there is nothing to get, list, cancel, stream or push: those methods
-// get the error the spec defines for them rather than METHOD_NOT_FOUND, which
-// would read as "this is not an A2A server". The card says the same in
-// `capabilities` (no streaming, no push notifications, no extended card).
-//
-// The answer is the MCP server's answer. `callTool` from mcp.mts does the work,
-// so the two protocols cannot disagree about what a talk is or which ids exist.
-//
-// The extension is .mts for the reason worker.mts gives. Nothing here imports a
-// `cloudflare:` module, so the test beside it runs this same code under Node.
+// Spec: https://a2a-protocol.org/latest/specification/
 
 import { callTool, loadTalks, readBodyWithin, talkId } from './mcp.mts';
 import type { Env } from './mcp.mts';
@@ -29,7 +17,7 @@ export const A2A_PATH = '/a2a';
 /** The only A2A revision implemented, Major.Minor as the spec requires. */
 export const PROTOCOL_VERSION = '1.0';
 
-/** The card's `version`; validate-site.ts holds the two together. */
+/** The card's `version`. validate-site.ts checks that the two match. */
 export const AGENT_VERSION = '1.0.0';
 
 /** The card's skill ids, in the card's order. */
@@ -60,33 +48,23 @@ const REASON: Record<number, string> = {
   [VERSION_NOT_SUPPORTED]: 'VERSION_NOT_SUPPORTED',
 };
 
-/**
- * The largest request body read, in bytes. readBodyWithin enforces it while
- * the body arrives, so a larger one is refused without ever being held in
- * memory: this bounds the work one anonymous POST can cause on a metered
- * account.
- */
+/** The largest request body accepted, in bytes. Limits what one POST can cost. */
 const MAX_BODY_BYTES = 65536;
 
-/** The 4-digit year a text message may name, for list-talks. */
+/** A year named in a text message, for list-talks. */
 const YEAR = /\b(19|20)\d{2}\b/;
 
-/** A JSON-RPC error object, as this server emits them. */
 export interface RpcError {
   code: number;
   message: string;
   data?: unknown;
 }
 
-/** What dispatch answers with: exactly one of the two, never both. */
 export type Dispatched =
   | { result: Record<string, unknown>; error?: undefined }
   | { error: RpcError; result?: undefined };
 
-/**
- * An error, with the ErrorInfo detail the spec asks A2A errors to carry. The
- * plain JSON-RPC codes get none: they are not A2A's to describe.
- */
+/** Builds an error, with the ErrorInfo detail the spec asks for on A2A codes. */
 const rpcErrorOf = (code: number, message: string): RpcError => {
   const reason = REASON[code];
   return {
@@ -102,14 +80,9 @@ const failure = (code: number, message: string): Dispatched => ({ error: rpcErro
 type Part = Record<string, unknown>;
 
 /**
- * Which skill a message asks for, and with what argument.
- *
- * A2A routes by message, not by skill id, so the request is read the way the
- * card's examples are written. A data part may say it outright
- * (`{"id": "..."}` or `{"year": 2017}`); otherwise the text is searched for a
- * talk id, then for a year. Anything else is the whole list, which is the
- * useful answer to "what talks are there?" and to a message this agent does
- * not understand — it never guesses a single talk.
+ * Picks the skill and its argument from a message, since A2A requests do not
+ * name a skill. A data part with an `id` or a `year` decides first, then a talk
+ * id in the text, then a year in the text. Anything else lists every talk.
  */
 export function route(parts: readonly Part[], ids: readonly string[]): { skill: typeof SKILL_IDS[number]; args: Record<string, unknown> } {
   for (const part of parts) {
@@ -128,16 +101,11 @@ export function route(parts: readonly Part[], ids: readonly string[]): { skill: 
   return { skill: 'list-talks', args: {} };
 }
 
-/** A fresh id. `crypto.randomUUID` is global in both workerd and Node 24. */
 const newId = (): string => crypto.randomUUID();
 
 /**
- * Answers `SendMessage`.
- *
- * The reply is a Message with two parts: a sentence a model can read, and the
- * same answer as JSON for a client that would rather parse. An unknown talk id
- * is a well-formed question whose answer is "no such talk", so it is a reply,
- * not a JSON-RPC error — the same line mcp.mts draws for `isError`.
+ * Answers `SendMessage` with a sentence and the same answer as JSON. An unknown
+ * talk id gets a normal reply that says so, not a JSON-RPC error.
  */
 async function sendMessage(params: Record<string, unknown>, env: Env): Promise<Dispatched> {
   const message = params.message;
@@ -156,8 +124,6 @@ async function sendMessage(params: Record<string, unknown>, env: Env): Promise<D
     return failure(INVALID_PARAMS, 'params.message.parts must be a non-empty array of Part objects.');
   }
 
-  // A client that will accept none of what this agent writes is told so up
-  // front rather than handed a reply it said it cannot read.
   const configuration = (params.configuration ?? {}) as Record<string, unknown>;
   const accepted = configuration.acceptedOutputModes;
   if (Array.isArray(accepted) && accepted.length > 0
@@ -186,9 +152,7 @@ async function sendMessage(params: Record<string, unknown>, env: Env): Promise<D
     result: {
       message: {
         messageId: newId(),
-        // The spec's prose makes contextId mandatory on a server message and
-        // says a generated one must be returned; echoing the client's keeps a
-        // conversation it is tracking intact.
+        // The spec requires a contextId on every reply: the client's, or a new one.
         contextId: typeof contextId === 'string' && contextId !== '' ? contextId : newId(),
         role: 'ROLE_AGENT',
         parts: [
@@ -201,11 +165,7 @@ async function sendMessage(params: Record<string, unknown>, env: Env): Promise<D
   };
 }
 
-/**
- * Answers one JSON-RPC request body. Transport concerns — headers, status,
- * CORS — belong to handleA2a; this sees only the parsed body, which is what
- * makes every rule below testable without building an HTTP request.
- */
+/** Answers one parsed JSON-RPC request. handleA2a takes care of HTTP. */
 export async function dispatch(body: unknown, env: Env): Promise<Dispatched> {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
     return failure(INVALID_REQUEST, 'Expected a single JSON-RPC 2.0 request object.');
@@ -245,7 +205,7 @@ export async function dispatch(body: unknown, env: Env): Promise<Dispatched> {
   }
 }
 
-/** CORS for every response: the endpoint is public, read-only and credential-free. */
+/** Any origin may call this: the data is public and there are no credentials. */
 const CORS_HEADERS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'POST, OPTIONS',
@@ -261,17 +221,15 @@ const json = (body: object, status: number): Response => new Response(JSON.strin
 });
 
 /**
- * A JSON-RPC error. Sent as HTTP 200 unless the request never became JSON-RPC
- * (wrong media type, oversized body): the A2A spec maps codes to HTTP statuses
- * only for the HTTP+JSON binding; on JSON-RPC the error object is the answer.
+ * A JSON-RPC error. The status stays 200 unless the request was rejected before
+ * parsing, because the spec maps errors to HTTP statuses only for HTTP+JSON.
  */
 const rpcError = (id: RpcId, error: RpcError, status = 200): Response =>
   json({ jsonrpc: '2.0', id, error }, status);
 
 /**
- * The version a request asked for. The header wins; the spec also allows a
- * query parameter. An absent or empty value means 0.3 (spec §3.6.2), which is
- * a different wire format from 1.0 and so is refused, not assumed.
+ * The A2A version a request asks for, from the header or the query. If it is
+ * missing, the spec says to assume 0.3 (§3.6.2), which this server refuses.
  */
 export function requestedVersion(request: Request): string {
   const header = request.headers.get('a2a-version');

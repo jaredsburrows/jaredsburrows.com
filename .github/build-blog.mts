@@ -1,10 +1,9 @@
 // Builds the blog: posts/YYYY-MM-DD-the-title.md becomes blog/<same name>.html,
 // plus blog/index.html, blog/feed.xml and the /blog/ entries of sitemap.xml.
-// The output is committed, because Cloudflare serves this directory as-is.
+// The output is committed.
 //
-// Every post is read and checked before anything is written, so a bad one
-// leaves the last good output in place. Nothing in the output depends on when
-// the build ran: CI rebuilds and fails on any difference.
+// Nothing is written until every post passes its checks. The output must not
+// depend on when the build ran, because CI rebuilds and compares.
 //
 // Usage: npm run build, or node .github/build-blog.mts [site root]
 
@@ -51,7 +50,6 @@ const timeElement = (date: string, attributes = ''): string => {
   return `<time${attributes} datetime="${date}">${text}</time>`;
 };
 
-/** The fields between the two --- lines, and the Markdown under them. */
 const parseFrontMatter = (source: string): { fields: Map<string, string>, markdown: string } => {
   const [, block, markdown] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')) ?? [];
   if (block === undefined) throw new Error('must start with a --- line, the fields, and another --- line');
@@ -71,7 +69,7 @@ const parseFrontMatter = (source: string): { fields: Map<string, string>, markdo
   return { fields, markdown };
 };
 
-/** The words of a heading, for its id: no formatting, and no HTML tags. */
+/** The text of a heading, for its id. */
 const headingText = Object.assign(new TextRenderer(), { html: () => '' });
 
 const renderMarkdown = (markdown: string, pageUrl: string): string => {
@@ -88,8 +86,8 @@ const renderMarkdown = (markdown: string, pageUrl: string): string => {
         ids.add(id);
         return `<h${depth} id="${id}">${html}</h${depth}>\n`;
       },
-      // Both can be wider than a phone, so each scrolls by itself, and takes
-      // focus so that the keyboard can scroll it.
+      // Both can be wider than a phone, so they scroll, and take focus for the
+      // keyboard.
       code({ text }) {
         return `<pre ${scroller('Code sample')}><code>${escape(text)}\n</code></pre>\n`;
       },
@@ -106,7 +104,7 @@ const renderMarkdown = (markdown: string, pageUrl: string): string => {
       image(token) {
         const { href } = token;
         const url = URL.parse(href, pageUrl);
-        if (url?.origin !== SITE) throw new Error(`image ${href} is on another site, which the CSP blocks — add the file to static/image/`);
+        if (url?.origin !== SITE) throw new Error(`image ${href} is on another site, which the CSP blocks. Add the file to static/image/`);
         const file = path.join(root, decodeURIComponent(url.pathname));
         if (!fs.existsSync(file)) throw new Error(`image ${href} does not exist`);
         const size = imageSize(file);
@@ -120,7 +118,7 @@ const renderMarkdown = (markdown: string, pageUrl: string): string => {
   return (marked.parse(markdown, { async: false })).trim();
 };
 
-/** The post for a feed reader, which has no page to resolve a link against. */
+/** A feed reader has no page to resolve a link against. */
 const withAbsoluteUrls = (html: string, pageUrl: string): string =>
   // marked escapes quotes in text, so only real attributes match.
   html.replace(/\b(href|src)="([^"]*)"/g, (_, name, value) => {
@@ -142,7 +140,7 @@ const readPost = (name: string): Post => {
   const url = `${BLOG}${slug}`;
   const html = renderMarkdown(markdown, url);
   if (html === '') throw new Error('has no text');
-  if (/<h1\b/i.test(html)) throw new Error('has an h1 in the body — the title is the h1, so start at ##');
+  if (/<h1\b/i.test(html)) throw new Error('has an h1 in the body. The title is the h1, so start at ##');
   let level = 1;
   for (const [, next] of html.matchAll(/<h([2-6])\b/gi)) {
     if (Number(next) > level + 1) throw new Error(`goes from h${level} to h${next}, which skips a heading level`);
@@ -339,7 +337,7 @@ ${posts.map((post) => `  <entry>
 `;
 };
 
-/** sitemap.xml with its /blog/ entries replaced and every other byte kept. */
+/** Replaces the /blog/ entries and keeps every other byte. */
 const withBlogEntries = (sitemap: string, posts: Post[]): string => {
   const others = sitemap.replace(/\s*<url>\s*<loc>https:\/\/jaredsburrows\.com\/blog\/[^<]*<\/loc>[\s\S]*?<\/url>/g, '');
   const entry = (url: string, date: string) => `

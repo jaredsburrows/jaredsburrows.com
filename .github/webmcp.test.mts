@@ -1,26 +1,6 @@
-// Behavioral invariant: the homepage registers its WebMCP tools on load, and
-// they are the MCP server's tools — same names, descriptions and schemas, and
-// the same answer to the same question.
-//
-// static/js/webmcp.ts cannot import src/mcp.mts. One is a classic script the
-// browser downloads, the other a module that runs on the edge, and nothing in
-// this repo bundles — so the two tool definitions are written out twice, and a
-// second copy only stays true if something compares it. A text diff of two
-// files in two dialects would be the wrong something: validate-site.ts tried to
-// read behavior out of home.js's source and lost eleven times (see
-// embed-referrerpolicy.test.mts). So, like that file, this one stops reading
-// source. It loads the real page in a DOM with a `document.modelContext` that
-// records what is registered, then calls each registered tool and each server
-// tool with the same arguments and requires the same result.
-//
-// That makes src/mcp.mts the one place a tool is designed. Change a name, a
-// description, a schema or an answer there, and this file fails until
-// static/js/webmcp.ts says the same thing.
-//
-// The mount is deliberately not shared with embed-referrerpolicy.test.mts: that
-// harness has been hardened against a long list of specific defeats, and
-// threading a second consumer's options through it would put all of them back
-// in play to save thirty lines.
+// Checks that the homepage registers the same tools as the MCP server, and that
+// they give the same answers. static/js/webmcp.ts cannot import src/mcp.mts, so
+// the tools are written twice. Change them in src/mcp.mts first.
 //
 // Run: npm ci && npm run build && node --test .github/webmcp.test.mts
 
@@ -45,18 +25,16 @@ const SITE_ORIGIN = 'https://jaredsburrows.com';
 type Registrar = (tool: ModelContextTool) => Promise<void> | void;
 
 interface MountOptions {
-  /** Installed as `document.modelContext`, the specification's location. */
+  /** Sets `document.modelContext`, where the specification has it. */
   onDocument?: Registrar;
-  /** Installed as `navigator.modelContext`, where Chrome's earlier builds had it. */
+  /** Sets `navigator.modelContext`, where early Chrome builds had it. */
   onNavigator?: Registrar;
-  /** Same-origin pathnames to answer 404, to stand in for a script that failed to load. */
+  /** Same-origin paths to answer with a 404. */
   missing?: string[];
 }
 
-// The same shape of mount as the embed test: index.html parsed at the site
-// origin, its own deferred scripts served from the working tree and run in
-// order, everything third-party answered with an empty 200. Offline and
-// deterministic.
+// Loads index.html with its scripts served from disk. Other origins get an
+// empty 200, so the test needs no network.
 const mount = async ({ onDocument, onNavigator, missing = [] }: MountOptions = {}) => {
   const served: string[] = [];
   const intercept = requestInterceptor((request) => {
@@ -83,9 +61,8 @@ const mount = async ({ onDocument, onNavigator, missing = [] }: MountOptions = {
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (error) => failures.push(error.message));
 
-  // A rejection nobody handled surfaces on the process, not on the window:
-  // jsdom runs page script in this isolate. Collected for the length of the
-  // mount, so a registration the page fails to catch is attributable to it.
+  // jsdom runs page scripts in this process, so an unhandled rejection shows up
+  // here and not on the window.
   const unhandled: unknown[] = [];
   const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
   process.on('unhandledRejection', onUnhandled);
@@ -96,9 +73,7 @@ const mount = async ({ onDocument, onNavigator, missing = [] }: MountOptions = {
     resources: { interceptors: [intercept] },
     virtualConsole,
     beforeParse(window) {
-      // jsdom implements no WebMCP, which is what lets each case below decide
-      // exactly which object exists. Defined on the instances the page will
-      // read, before any of its scripts run.
+      // jsdom has no WebMCP, so each test picks which object exists.
       if (onDocument) {
         Object.defineProperty(window.document, 'modelContext', { value: { registerTool: onDocument } });
       }
@@ -109,8 +84,7 @@ const mount = async ({ onDocument, onNavigator, missing = [] }: MountOptions = {
   });
 
   await new Promise((resolve) => dom.window.addEventListener('load', resolve, { once: true }));
-  // Registration is awaited inside the page, so a rejection is only "unhandled"
-  // once the microtasks behind it have drained and Node has had a turn to say so.
+  // Node reports an unhandled rejection only after the microtasks have run.
   await new Promise((resolve) => setTimeout(resolve, 0));
   await new Promise((resolve) => setImmediate(resolve));
   process.off('unhandledRejection', onUnhandled);
@@ -124,15 +98,11 @@ const recorder = (): { tools: ModelContextTool[], register: Registrar } => {
   return { tools, register: async (tool) => { tools.push(tool); } };
 };
 
-// What crosses the boundary in both directions is JSON: the browser serializes
-// a tool's result before an agent sees it, and the server's result arrives as a
-// response body. Comparing the serialized form is comparing what an agent gets
-// — and it also sets aside that jsdom's objects belong to another realm, which
-// `deepStrictEqual` would otherwise report as a prototype mismatch on two
-// identical values.
+// An agent gets JSON, so compare that. It also avoids deepEqual failing on
+// objects from jsdom's realm.
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
-/** The asset binding the server reads talks through, backed by the real file. */
+/** Gives the server the real api/talks.json. */
 const env: Env = {
   ASSETS: {
     fetch: async (input) => {
@@ -144,8 +114,6 @@ const env: Env = {
 
 const standard = recorder();
 const page = await mount({ onDocument: standard.register });
-// Through `wire` like everything else read out of the page: an array built in
-// jsdom's realm is not `deepEqual` to the same array built in this one.
 const talks = wire(page.window.TALKS ?? []) as Talk[];
 
 /** The registered tool with this name; fails the calling test if there is none. */
@@ -155,8 +123,7 @@ const registered = (name: string): ModelContextTool => {
   return tool;
 };
 
-// --- Preconditions, asserted rather than assumed: every comparison below is
-// vacuously true over a page that never ran.
+// The tests below would pass on an empty page, so check that it ran.
 test('the homepage mounts and runs webmcp.js after talks.js', () => {
   assert.deepEqual(page.failures, [], 'jsdom reported page errors');
   assert.deepEqual(page.unhandled, [], 'the page left a promise rejection unhandled');
@@ -164,7 +131,7 @@ test('the homepage mounts and runs webmcp.js after talks.js', () => {
     assert.ok(page.served.includes(script), `${script} was never fetched by the page`);
   }
   assert.ok(page.served.indexOf('/static/js/talks.js') < page.served.indexOf('/static/js/webmcp.js'),
-    'webmcp.js was fetched before talks.js — it reads window.TALKS, so index.html must list talks.js first');
+    'webmcp.js was fetched before talks.js, but it reads window.TALKS, so index.html must list talks.js first');
   assert.ok(talks.length > 0, 'talks.js defined no window.TALKS');
 });
 
@@ -177,7 +144,7 @@ test('each registered tool carries the name, description and input schema the se
   for (const tool of TOOLS) {
     const { name, description, inputSchema } = registered(tool.name);
     assert.deepEqual(wire({ name, description, inputSchema }), wire(tool),
-      `${tool.name} is described differently in static/js/webmcp.ts and src/mcp.mts — an agent would be told two different things about one tool`);
+      `${tool.name} is described differently in static/js/webmcp.ts and src/mcp.mts`);
   }
 });
 
@@ -186,12 +153,11 @@ test('each registered tool is callable and declares itself read-only', () => {
     const tool = registered(name);
     assert.equal(typeof tool.execute, 'function', `${name} has no execute callback`);
     assert.equal(tool.annotations?.readOnlyHint, true,
-      `${name} does not set annotations.readOnlyHint — it only reads, and the hint is what lets an agent call it without asking`);
+      `${name} does not set annotations.readOnlyHint, which lets an agent call it without asking`);
   }
 });
 
-// Every case is [tool, arguments, why it is here]. The ids are read from the
-// data rather than written down, so a new talk is covered the day it is added.
+// Each case is [tool, arguments, reason].
 const CALLS: Array<[string, Record<string, unknown>, string]> = [
   ['list_talks', {}, 'the whole catalog'],
   ['list_talks', { year: 2017 }, 'a year with talks in it'],
@@ -214,17 +180,16 @@ test('every tool answers exactly as the MCP server does', async () => {
     const fromServer = await callTool(name, args, env);
     const fromPage = await registered(name).execute(args);
     assert.deepEqual(wire(fromPage), wire(fromServer.structuredContent),
-      `${name}(${JSON.stringify(args)}) — ${why} — is answered differently by the page and by the server`);
+      `${name}(${JSON.stringify(args)}) (${why}) is answered differently by the page and by the server`);
   }
 });
 
-// The comparison above would pass if both sides were equally wrong, so the
-// answers themselves are pinned to the data here.
+// The comparison above would pass if both were wrong in the same way.
 test('the answers are the talks, not merely equal to each other', async () => {
   const { talks: listed } = wire(await registered('list_talks').execute({})) as { talks: Array<Record<string, unknown>> };
   assert.deepEqual(listed.map((talk) => talk.title), talks.map((talk) => talk.title));
   assert.equal(new Set(listed.map((talk) => talk.id)).size, talks.length,
-    'two talks share an id — get_talk could never return the second one');
+    'two talks share an id, so get_talk could not return the second one');
 
   const withAbstract = talks.find((talk) => (talk.description ?? []).length > 0);
   assert.ok(withAbstract, 'no talk in talks.js has a description, so the abstract is untested');
@@ -237,9 +202,7 @@ test('the answers are the talks, not merely equal to each other', async () => {
   assert.ok((missing.error as string).includes(String(id)), 'the error for an unknown id does not list the ids that do exist');
 });
 
-// --- Where the API lives. The specification says `document`; Chrome's earlier
-// builds said `navigator`, and returned nothing from registerTool where the
-// specification returns a promise.
+// Early Chrome builds had it on navigator, and registerTool returned nothing.
 test('a browser exposing only navigator.modelContext still gets the tools', async () => {
   const tools: ModelContextTool[] = [];
   const legacy = await mount({ onNavigator: (tool) => { tools.push(tool); } });
@@ -256,7 +219,6 @@ test('document.modelContext is preferred when a browser exposes both', async () 
   assert.deepEqual(onNavigator.tools, [], 'the tools were registered twice, once on each object');
 });
 
-// --- The page is for readers first. None of this may cost them anything.
 const rendersTalks = (document: Document) => document.querySelectorAll('.talk-row').length;
 
 test('a browser without WebMCP runs the page exactly as before', async () => {
@@ -284,8 +246,7 @@ test('a registration that throws synchronously does not surface as a page error'
   assert.equal(rendersTalks(throwing.document), talks.length);
 });
 
-// With no data, "there are no talks" would be a confident wrong answer. The
-// talks are still in the markup for a reader; the tools simply are not offered.
+// A tool that says there are no talks would be wrong.
 test('no tool is registered when talks.js did not load', async () => {
   const empty = recorder();
   const broken = await mount({ onDocument: empty.register, missing: ['/static/js/talks.js'] });

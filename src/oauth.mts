@@ -1,50 +1,28 @@
-// The two OAuth endpoints /.well-known/oauth-authorization-server names.
+// The two OAuth endpoints named in /.well-known/oauth-authorization-server.
 //
-// This origin has nothing to protect: every URL it serves is public, and no
-// request is ever answered differently for carrying a credential. The OAuth
-// metadata it publishes says exactly that in OAuth's own vocabulary — no grant
-// types, no response types, no scopes, no bearer methods, an empty key set —
-// and these handlers are what make that metadata true rather than merely
-// well-formed. A metadata document that names an authorization endpoint and a
-// token endpoint is making a claim about two URLs. Without this file both
-// would be the 404 page, and the claim would be false.
+// Everything on this site is public and nothing here issues tokens. The
+// metadata format has fields for both URLs, so both exist and refuse every
+// request the way RFC 6749 describes. They hold no state and no secrets.
 //
-// So both exist, and both do the one thing an authorization server with no
-// clients and no grants can correctly do: refuse, in the form RFC 6749
-// prescribes, and say where the explanation is. No request can make either
-// one issue a token, set a cookie, redirect, or read a byte of its body. There
-// is no state here and no secret, which is the whole security argument.
-//
-// The extension is .mts for the reason worker.mts gives. Nothing here imports a
-// `cloudflare:` module, so the test beside it runs this same code under Node.
+// Spec: https://www.rfc-editor.org/rfc/rfc6749
 
-/** Where a person, or an agent, reads why every request here is refused. */
+/** The page that explains why every request here is refused. */
 export const AUTH_POLICY = 'https://jaredsburrows.com/auth.md';
 
-/** `authorization_endpoint` in the metadata; validate-site.ts pins the two together. */
+/** `authorization_endpoint` in the metadata. validate-site.ts compares them. */
 export const AUTHORIZATION_PATH = '/oauth/authorize';
 
 /** `token_endpoint` in the metadata. */
 export const TOKEN_PATH = '/oauth/token';
 
-/**
- * Never stored, by anything. RFC 6749 requires `no-store` and the legacy
- * `Pragma` on every token response; the authorization endpoint gets the same,
- * so no intermediary can replay a refusal for a request it never saw.
- */
+/** RFC 6749 requires both headers on every token response. */
 const UNCACHEABLE = { 'cache-control': 'no-store', pragma: 'no-cache' };
 
 /**
- * `GET /oauth/authorize` (and POST, which RFC 6749 section 3.1 permits).
- *
- * An authorization request names a client and a redirect URI, and the normal
- * way to report an error is to redirect back to that URI. Section 4.1.2.1
- * carves out the one case where that is forbidden: when the client or its
- * redirect URI cannot be verified, the server "MUST NOT automatically redirect"
- * and informs the person in front of it instead. No client is registered here,
- * so that is every request — which is also what makes this endpoint safe to
- * publish. It reads nothing from the query string and never emits a
- * `Location`, so it cannot be turned into an open redirect.
+ * Answers `/oauth/authorize`. No client is registered, and RFC 6749 section
+ * 4.1.2.1 forbids a redirect to a URI that cannot be verified. So this never
+ * sends a `Location` and never reads the query, or it could be used as an open
+ * redirect.
  */
 function authorize(request: Request): Response {
   if (!['GET', 'HEAD', 'POST'].includes(request.method)) {
@@ -69,18 +47,9 @@ function authorize(request: Request): Response {
 }
 
 /**
- * `POST /oauth/token`.
- *
- * The metadata lists no grant types, so whatever `grant_type` a request names
- * is one this server does not support, and RFC 6749 section 5.2 has a code for
- * precisely that. The body is deliberately never read: the answer does not
- * depend on it, and an endpoint that parses nothing has nothing to get wrong
- * and bounds the work an anonymous POST can cause at zero. `error_uri` is the
- * part that matters to an agent — it leads to the document that says no token
- * is needed, which is the thing it was actually trying to find out.
- *
- * The CORS header is what lets a browser-based agent read the refusal instead
- * of an opaque network error. A form-encoded POST needs no preflight.
+ * Answers `/oauth/token`. No grant type is supported, so the answer never
+ * depends on the body and the body is not read. The CORS header lets an agent
+ * in a browser read the error.
  */
 function token(request: Request): Response {
   if (request.method !== 'POST') {
@@ -101,9 +70,8 @@ function token(request: Request): Response {
 }
 
 /**
- * Answers a request for one of the two endpoints, or returns null for any
- * other path so the caller carries on. Exact matches only: `/oauth/jwks.json`
- * is a static file and must stay one.
+ * Answers a request for one of the two endpoints, or returns null. Only exact
+ * paths match, because `/oauth/jwks.json` is a static file.
  */
 export function handleOAuth(request: Request): Response | null {
   const { pathname } = new URL(request.url);

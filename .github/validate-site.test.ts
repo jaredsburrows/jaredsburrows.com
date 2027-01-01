@@ -1,30 +1,11 @@
 #!/usr/bin/env node
-// Regression tests for the cross-file invariants in
-// `.github/validate-site.ts`: the per-provider `allow` list in
-// `static/js/home.js` (T5/S6, commit a64a111), CSP coverage, file references,
-// JSON-LD, the markdown twin, the API catalog, the ARD manifest, the Q14 OAuth
-// pins, `_headers` overlap and `_redirects` syntax.
-//
-// Each mutation test copies the real site files into a scratch directory,
-// applies one targeted mutation to a copy, and asserts the validator's exit
-// code (and, where relevant, its stderr message) match what the invariant is
-// supposed to catch. Nothing under the real repo tree is ever modified.
-//
-// The embed-referrerpolicy cases that used to lead this file are gone with the
-// text scan they covered (B3-B5, B7-B12, S23-S28). That invariant is now a
-// behavioral one: `.github/embed-referrerpolicy.test.mts` mounts the page in a
-// DOM and reads the iframes it really built.
-//
+// Tests for .github/validate-site.ts. Each one copies the site to a temporary
+// directory, makes one change there, and checks the exit code and the message.
 // Usage: node .github/validate-site.test.ts
 'use strict';
 
-// Node's built-ins are required, not imported: these files are CommonJS and stay
-// that way (package.json pins "type": "commonjs"). The `typeof import(...)`
-// annotations are types, not imports -- they erase completely, so the runtime is
-// the same `require` it has always been. They are needed because TypeScript
-// resolves a bare `require()` to `any` in a .ts file, where it special-cased and
-// typed it in .js: without them `fs.readFileSync` returns `any` and every string
-// derived from a file silently stops being checked.
+// Built-ins come from require because these files are CommonJS. TypeScript types a
+// bare require() in a .ts file as `any`, so each one is annotated.
 const fs: typeof import('fs') = require('fs');
 const os: typeof import('os') = require('os');
 const path: typeof import('path') = require('path');
@@ -33,35 +14,20 @@ const { execFileSync }: typeof import('child_process') = require('child_process'
 
 const repoRoot = path.join(__dirname, '..');
 const validator = path.join(__dirname, 'validate-site.ts');
-// Full tree (minus VCS/tooling dirs) so the file-reference check — unrelated to
-// what these tests probe — sees every asset it expects.
-// Tool and VCS scratch directories: none of them is part of the site, and each
-// test below copies everything that is not listed here. `.claude` is the one
-// that matters in practice -- it holds agent worktrees, which are whole copies
-// of this repo, so a developer with a few of them was copying hundreds of
-// megabytes per test. Measured at 338 MB: 2m14s for the suite instead of ~10s,
-// almost all of it system time. CI never saw it, because a fresh checkout has
-// no `.claude`, which is exactly why it went unnoticed.
+// Not part of the site, so not copied. `.claude` can hold whole copies of this repo,
+// which would make every test slow.
 const skipTopLevel = new Set(['.claude', '.git', '.github', '.idea', '.wrangler', 'node_modules']);
 const originalHomeJs = fs.readFileSync(path.join(repoRoot, 'static/js/home.js'), 'utf8');
 
 const originalHeaders = fs.readFileSync(path.join(repoRoot, '_headers'), 'utf8');
 const originalIndexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
 
-// The homepage description is written twice — index.html's <meta
-// name="description"> and index.md's summary blockquote — and validate-site.ts
-// pins them to each other byte for byte (T5a/B3). So these belong to the whole
-// file, not to one block: any fixture that rewrites one copy must rewrite the
-// other, or it trips the drift guard instead of the invariant it meant to test.
+// The validator requires index.md to quote the meta description exactly, so a test that
+// rewrites one must rewrite the other.
 const originalIndexMd = fs.readFileSync(path.join(repoRoot, 'index.md'), 'utf8');
 const META_DESCRIPTION = (originalIndexHtml.match(/<meta name="description" content="([^"]*)">/) ?? [])[1];
 assert.ok(META_DESCRIPTION, 'fixture assumption broken: index.html has no <meta name="description">');
-// B3: the description is the twin's summary blockquote, not its first
-// paragraph — anything under it carries only what the summary does not say.
-// Read as "the block after the H1", never as a hardcoded line range: the
-// summary is soft-wrapped, so a re-wrap or a longer description changes how
-// many lines it occupies, and a slice would then compare the wrong text —
-// a test that passes for the wrong reason rather than one that fails loudly.
+// The block after the H1, however many lines it wraps to.
 const blockAfterH1 = (markdown: string): string[] => {
   const lines = markdown.split('\n').slice(1);
   const start = lines.findIndex((line) => line.trim() !== '');
@@ -75,21 +41,14 @@ assert.strictEqual(
 assert.ok(SUMMARY_BLOCKQUOTE.every((line) => line.startsWith('> ')),
   'fixture assumption broken: index.md summary is no longer a blockquote');
 
-// llms.txt quotes the same sentence under its own H1, wrapped identically, so
-// the two markdown documents share one fixture. Asserted rather than assumed:
-// re-wrapping one of them would otherwise make `withDescription` silently miss
-// a file and every test using it fail on the drift guard instead.
+// llms.txt quotes the same sentence, wrapped the same way.
 const originalLlmsTxt = fs.readFileSync(path.join(repoRoot, 'llms.txt'), 'utf8');
 assert.deepStrictEqual(blockAfterH1(originalLlmsTxt), SUMMARY_BLOCKQUOTE,
   'fixture assumption broken: llms.txt no longer quotes the meta description exactly as index.md wraps it');
 
-// Rewrite the description in every place at once, for tests that are about
-// something else and only need it to hold still. Tests that are about the drift
-// guard itself deliberately edit one side and must not use this. Replacements
-// are functions so a `$` in the text stays literal.
+// Rewrites the description everywhere at once, for tests about something else. The
+// replacements are functions so that a `$` in the text stays as it is.
 const withDescription = (text: string): Record<string, string> => ({
-  // The search snippet and the two link-preview descriptions are one sentence
-  // in three tags, held equal by the validator, so all three move together.
   'index.html': originalIndexHtml.replace(
     /((?:name="description"|property="og:description"|name="twitter:description") content=)"[^"]+"/g,
     (_, lead) => `${lead}"${text}"`),
@@ -97,16 +56,14 @@ const withDescription = (text: string): Record<string, string> => ({
   'llms.txt': originalLlmsTxt.replace(SUMMARY_BLOCKQUOTE.join('\n'), () => `> ${text}`),
 });
 
-// The measurement endpoints the CSP must list. `_headers` is production and
-// index.html mirrors it, so a source has to be dropped from both at once or the
-// parity check fires first and masks the coverage check under test.
+// Sources the CSP must list. Each is dropped from _headers and index.html together, or the
+// parity check would fail first.
 const MEASUREMENT_SOURCES = [
   'https://analytics.google.com',
   'https://stats.g.doubleclick.net',
   'https://www.google.com',
 ];
-// The edge-injected Cloudflare beacon origins. Same shape as above, but these
-// back an unconditional requirement: nothing in the markup implies them.
+// The same for the Cloudflare beacon, which no markup mentions.
 const EDGE_INJECTED_SOURCES = [
   'https://static.cloudflareinsights.com',
   'https://cloudflareinsights.com',
@@ -121,21 +78,14 @@ for (const source of [...MEASUREMENT_SOURCES, ...EDGE_INJECTED_SOURCES]) {
 let passed = 0;
 let failed = 0;
 
-// `overrides` maps a repo-relative path to the content to write over its copy,
-// or to `null` to delete it — a missing file is its own failure mode, and
-// writing empty content does not exercise it. A function is handed the copy's
-// path, for a mutation that is not about content.
+// Path to new content, null to delete the file, or a function that gets the copy's path.
 type Overrides = Record<string, string | Buffer | null | ((file: string) => void)>;
-// The validator's clock: 100 days before the real security.txt expires, so no
-// test here starts failing on a date, or when the file is renewed.
+// The validator's clock: 100 days before the real security.txt expires, so these tests keep
+// passing as time goes by.
 const realExpires = /^Expires: (.+)$/m.exec(fs.readFileSync(path.join(repoRoot, '.well-known/security.txt'), 'utf8'))?.[1] ?? '';
 assert.ok(!Number.isNaN(Date.parse(realExpires)), 'fixture assumption broken: security.txt has no Expires date');
 const NOW = new Date(Date.parse(realExpires) - 100 * 86_400_000).toISOString();
-/**
- * @param overrides Repo-relative path to the content to write over its copy,
- *   null to delete it, or a function to call on it.
- * @param now The time the validator is told it is.
- */
+/** @param now The time the validator is told it is. */
 const runValidator = (overrides: Overrides, now = NOW): { code: number, stdout: string, stderr: string } => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'validate-site-test-'));
   try {
@@ -161,9 +111,7 @@ const runValidator = (overrides: Overrides, now = NOW): { code: number, stdout: 
   }
 };
 
-/**
- * @param mutate Applied to static/js/home.js.
- */
+/** Runs the validator with `mutate` applied to static/js/home.js. */
 const test = (
   name: string,
   mutate: (src: string) => string,
@@ -188,11 +136,10 @@ const test = (
   }
 };
 
-// --- Control: unmodified home.js must pass.
 test('unmodified home.js passes', (src) => src, 0);
 
-// --- T5/S6: exact per-provider allow list at each embed() call site.
-test('T5: Speaker Deck allow is fullscreen-only, YouTube unchanged', (src) => {
+// --- The allow list each embed() call passes.
+test('Speaker Deck allow is fullscreen-only, YouTube unchanged', (src) => {
   const speakerdeckCall = /embed\(`https:\/\/speakerdeck\.com\/player\/[^`]+`,[^,]+,\s*\n?\s*'([^']+)'\)/;
   const youtubeCall = /embed\(`https:\/\/www\.youtube-nocookie\.com\/embed\/[^`]+`,[^,]+,\s*\n?\s*'([^']+)'\)/;
   const sd = src.match(speakerdeckCall);
@@ -204,8 +151,7 @@ test('T5: Speaker Deck allow is fullscreen-only, YouTube unchanged', (src) => {
   return src; // assertion-only: no mutation, must still validate clean
 }, 0);
 
-// --- Signature fallout: no embed() caller may omit the third `allow` arg
-// (which would set the literal string "undefined" as the allow attribute).
+// Without the third argument, the attribute would be the string "undefined".
 test('no embed() call site omits the allow argument', (src) => {
   const calls = [...src.matchAll(/embed\(([\s\S]*?)\)\)/g)].map((m) => m[1]);
   assert.ok(calls.length >= 2, `expected at least 2 embed() calls, found ${calls.length}`);
@@ -217,14 +163,10 @@ test('no embed() call site omits the allow argument', (src) => {
   return src;
 }, 0);
 
-// --- Measurement CSP coverage: gtag.js fans /g/collect out to hosts that
-// appear nowhere in the markup, so only an explicit list catches a missing one.
-// Every case below was blocked in production (PageSpeed console, Sept 2026).
-// `expectStderrIncludes` takes one substring or a list of them — a list is how
-// a case proves that a later, unrelated invariant still ran (S20).
+// --- Measurement CSP coverage: gtag.js sends hits to hosts the markup does not mention.
 /**
- * @param expectStderrIncludes One substring or a list of them.
- * @param expectStderrOmits A message that must not be among the failures.
+ * @param expectStderrIncludes One message or several that must be there.
+ * @param expectStderrOmits A message that must not be there.
  */
 const testFiles = (
   name: string,
@@ -253,32 +195,26 @@ const testFiles = (
   }
 };
 
-// Drop sources from both the _headers policy and its index.html mirror at once,
-// so CSP parity still holds and the coverage check is what fails.
+// Drops sources from _headers and index.html together, so the two still match.
 const dropSources = (sources: string[]): Record<string, string> => {
   const strip = (content: string) => sources.reduce((out, source) => out.split(` ${source} `).join(' '), content);
   return { '_headers': strip(originalHeaders), 'index.html': strip(originalIndexHtml) };
 };
 
 for (const source of MEASUREMENT_SOURCES) {
-  testFiles(`dropping ${source} from connect-src fails closed`,
+  testFiles(`dropping ${source} from connect-src is rejected`,
     dropSources([source]), 1, `connect-src does not allow ${source}`);
 }
 
-// The apex case specifically: `https://*.analytics.google.com` stays in the
-// policy here, and must NOT be accepted as covering `analytics.google.com` —
-// a `*.` source requires at least one label in front of the pattern.
+// A `*.` source needs at least one label in front, so it does not cover the apex.
 testFiles('the *.analytics.google.com wildcard does not satisfy the apex requirement',
   dropSources(['https://analytics.google.com']), 1,
   'connect-src does not allow https://analytics.google.com');
 
-// The gate cases below edit GTM's inline loader, so its hash stops matching and
-// the build fails on that alone. What they assert is that the measurement
-// requirement is not among the failures.
+// The cases below edit GTM's inline loader, so its hash always fails. They check that no
+// measurement host is reported as well.
 const EDITED_LOADER = 'matches no inline <script> on any page';
 
-// Gate: with no gtag.js/gtm.js load in index.html the requirement drops out
-// instead of freezing a host list into a site that no longer measures.
 testFiles('removing the tag loads drops the measurement requirement', (() => {
   const neutralize = (content: string) =>
     content.replace(/googletagmanager\.com\/(?:gtag\/js|gtm\.js)/g, 'googletagmanager.com/ns.html');
@@ -286,12 +222,8 @@ testFiles('removing the tag loads drops the measurement requirement', (() => {
   return { ...dropped, 'index.html': neutralize(dropped['index.html']) };
 })(), 1, EDITED_LOADER, 'connect-src does not allow');
 
-// The gate matches the loader by parsed host and path, so a URL that merely
-// contains the tag host as a substring must not switch the requirement on.
-// An unanchored /googletagmanager\.com\/gtm\.js/ over the raw HTML accepted
-// both of these (CodeQL js/regex/missing-regexp-anchor, alert 5).
-// The lookalike goes in GTM's inline loader string rather than a src
-// attribute, so the script-src coverage loop stays out of the result.
+// A URL that only contains the tag host must not count. The lookalike goes in GTM's inline
+// script and not in a src, or the script-src check would report it.
 for (const lookalike of [
   'https://notgoogletagmanager.com/gtm.js',
   'https://evil.example/?x=googletagmanager.com/gtm.js',
@@ -306,28 +238,20 @@ for (const lookalike of [
   })(), 1, EDITED_LOADER, 'connect-src does not allow');
 }
 
-// --- Edge-injected CSP coverage: Cloudflare adds the Web Analytics beacon to
-// the HTML at the edge, so index.html never mentions it and only an explicit
-// list catches a missing source. Blocked in production until listed
-// (PageSpeed console, September 2026).
+// --- Edge-injected CSP coverage: Cloudflare adds its beacon to the HTML it serves.
 for (const [source, directive] of [
   ['https://static.cloudflareinsights.com', 'script-src'],
   ['https://cloudflareinsights.com', 'connect-src'],
 ]) {
-  testFiles(`dropping ${source} from ${directive} fails closed`,
+  testFiles(`dropping ${source} from ${directive} is rejected`,
     dropSources([source]), 1, `${directive} does not allow ${source}`);
 }
 
-// The two origins are distinct hosts, not one covering the other: dropping the
-// apex must not be masked by `static.` still being listed, and neither is a
-// `*.` wildcard that could swallow the other.
 testFiles('static.cloudflareinsights.com does not satisfy the apex connect-src requirement',
   dropSources(['https://cloudflareinsights.com']), 1,
   'connect-src does not allow https://cloudflareinsights.com');
 
-// Unlike the measurement hosts this requirement is ungated on purpose — the
-// injection is a Cloudflare zone setting with no in-repo signal — so removing
-// the tag loads must NOT drop it the way it drops the measurement list.
+// The beacon comes from a Cloudflare zone setting, so it is required even without the tag.
 testFiles('the beacon requirement survives removing the gtag/gtm loads', (() => {
   const neutralize = (content: string) =>
     content.replace(/googletagmanager\.com\/(?:gtag\/js|gtm\.js)/g, 'googletagmanager.com/ns.html');
@@ -335,7 +259,7 @@ testFiles('the beacon requirement survives removing the gtag/gtm loads', (() => 
   return { ...dropped, 'index.html': neutralize(dropped['index.html']) };
 })(), 1, 'script-src does not allow https://static.cloudflareinsights.com');
 
-// --- Inline code runs by hash. Each mutation is one an ordinary edit makes.
+// --- Inline code runs by hash.
 const HASH = /'sha256-[^']+'/;
 const [SCRIPT_SRC, STYLE_SRC] = ['script-src', 'style-src'].map((name) =>
   originalHeaders.match(new RegExp(`(?<=;) ${name} [^;]+`))?.[0] ?? '');
@@ -348,13 +272,13 @@ const withPolicy = (from: string, to: string): Record<string, string> => ({
 
 testFiles('an edited inline script fails the build and prints its new hash',
   { 'index.html': originalIndexHtml.replace("gtag('js', new Date());", "gtag('js',  new Date());") },
-  1, ["CSP script-src is missing 'sha256-", 'an inline <script> in index.html is blocked', 'matches no inline <script> on any page']);
+  1, ["CSP script-src is missing 'sha256-", 'An inline <script> in index.html is blocked', 'matches no inline <script> on any page']);
 testFiles('an edited inline style on /api/ fails the build',
   { 'api/index.html': fs.readFileSync(path.join(repoRoot, 'api/index.html'), 'utf8').replace('<style>', '<style>\n') },
-  1, ["CSP style-src is missing 'sha256-", 'an inline <style> in api/index.html is blocked']);
+  1, ["CSP style-src is missing 'sha256-", 'An inline <style> in api/index.html is blocked']);
 testFiles('a new inline script on the 404 page fails the build',
   { '404.html': fs.readFileSync(path.join(repoRoot, '404.html'), 'utf8').replace('</head>', '<script>void 0</script></head>') },
-  1, 'an inline <script> in 404.html is blocked');
+  1, 'An inline <script> in 404.html is blocked');
 testFiles('an external script needs no hash',
   { '404.html': fs.readFileSync(path.join(repoRoot, '404.html'), 'utf8').replace('</head>', '<script src="/static/js/home.js"></script></head>') },
   0);
@@ -370,8 +294,7 @@ testFiles("'unsafe-inline' back in script-src fails the build",
 testFiles('a constant nonce in _headers fails the build',
   { '_headers': originalHeaders.replace(SCRIPT_SRC, () => `${SCRIPT_SRC} 'nonce-abc123'`) },
   1, "CSP script-src lists 'nonce-abc123'");
-// S60, B36: each of these lets inline code run again while every hash is still
-// in place. The meta tag repeats what it has to, so nothing else is wrong.
+// Each of these lets inline code run while every hash is still in place.
 for (const [what, directive] of [
   ['script-src-elem', " script-src-elem 'self' 'unsafe-inline'"],
   ['script-src-attr', " script-src-attr 'unsafe-inline'"],
@@ -414,11 +337,7 @@ for (const attribute of ['style="color:red"', 'onclick="void 0"', "STYLE='color:
     1, `index.html has a ${attribute.split('=')[0].toLowerCase()} attribute, which the CSP blocks`);
 }
 
-// --- RFC 9727 API catalog. The catalog, the OpenAPI description and
-// api/talks.json are three files that all restate the same facts, and nothing
-// at runtime notices when one drifts: a stale talks.json serves last year's
-// talks forever, and a catalog href to a deleted file is a 404 an agent finds
-// before a human does.
+// --- RFC 9727 API catalog.
 const originalCatalog = fs.readFileSync(path.join(repoRoot, '.well-known/api-catalog'), 'utf8');
 const originalTalksJs = fs.readFileSync(path.join(repoRoot, 'static/js/talks.js'), 'utf8');
 assert.ok(originalCatalog.includes('https://jaredsburrows.com/api/openapi.json'),
@@ -426,82 +345,58 @@ assert.ok(originalCatalog.includes('https://jaredsburrows.com/api/openapi.json')
 assert.ok(originalHeaders.includes('application/linkset+json'),
   'fixture assumption broken: _headers no longer sets the linkset content type');
 
-// The realistic drift: README says "add a talk by adding one entry to
-// talks.js", so the entry that never reaches api/talks.json is the regression
-// to catch.
-testFiles('a talk added to talks.js but not api/talks.json fails closed', {
+testFiles('a talk added to talks.js but not api/talks.json is rejected', {
   'static/js/talks.js': originalTalksJs.replace(
     'window.TALKS = [',
     "window.TALKS = [\n  {\n    date: '2018-01-01',\n    title: 'Unpublished',\n    where: 'Nowhere',\n    youtube: 'aaaaaaaaaaa'\n  },"),
 }, 1, 'api/talks.json is out of sync');
 
-// The same drift from the other side: editing the JSON without the JS.
-testFiles('api/talks.json edited away from talks.js fails closed', {
+testFiles('api/talks.json edited away from talks.js is rejected', {
   'api/talks.json': JSON.stringify({ talks: [{ date: '1999-01-01', title: 'Drifted', where: 'Nowhere' }] }, null, 2),
 }, 1, 'api/talks.json is out of sync');
 
-// Without the content-type rule the catalog is served as whatever Cloudflare
-// infers for an extensionless file, and RFC 9727 §6.2 makes
-// application/linkset+json a MUST.
-testFiles('dropping the linkset content type from _headers fails closed', {
+// RFC 9727 Section 6.2 requires this type, and Cloudflare infers none for a file with no
+// extension.
+testFiles('dropping the linkset content type from _headers is rejected', {
   '_headers': originalHeaders.split('\n')
     .filter((line) => !line.includes('application/linkset+json')).join('\n'),
 }, 1, 'application/linkset+json');
 
-// A catalog that does not parse is worse than no catalog: the well-known URI
-// exists, so a client stops looking.
-testFiles('a catalog that is not valid JSON fails closed', {
+testFiles('a catalog that is not valid JSON is rejected', {
   '.well-known/api-catalog': '{ "linkset": [ ',
 }, 1, 'is not valid JSON');
 
-// Every same-origin href must resolve, or the catalog advertises a 404.
-testFiles('a catalog href pointing at a missing file fails closed', {
+testFiles('a catalog href pointing at a missing file is rejected', {
   '.well-known/api-catalog': originalCatalog.replace('/api/openapi.json', '/api/openapi-v2.json'),
 }, 1, 'references missing file');
 
-// An entry without an anchor has no link context, so nothing in it identifies
-// which API is being described.
-testFiles('a linkset entry without an anchor fails closed', {
+testFiles('a linkset entry without an anchor is rejected', {
   '.well-known/api-catalog': JSON.stringify({ linkset: [{ 'service-doc': [{ href: 'https://jaredsburrows.com/api/' }] }] }, null, 2),
 }, 1, 'entry 1 has no anchor');
 
-// The OpenAPI document names the paths it describes; a renamed or deleted
-// endpoint file must not keep being advertised as one.
-testFiles('an openapi.json path with no file behind it fails closed', {
+testFiles('an openapi.json path with no file behind it is rejected', {
   'api/openapi.json': fs.readFileSync(path.join(repoRoot, 'api/openapi.json'), 'utf8')
     .replace('"/api/health.json"', '"/api/status.json"'),
 }, 1, 'openapi.json describes /api/status.json');
-// --- /auth.md discovery: agent tooling locates the document by fetching
-// /auth.md and matching an H1 that contains "auth.md". Both halves are load-
-// bearing and neither is visible to any other check: deleting the file leaves
-// a 404 that no test notices, and retitling the heading to something like
-// "# Authentication" keeps a file that reads fine to a human while silently
-// failing discovery. Nothing else in the build would go red either way.
+// --- /auth.md: agents find it by an H1 that contains "auth.md".
 const originalAuthMd = fs.readFileSync(path.join(repoRoot, 'auth.md'), 'utf8');
 assert.ok(/^#\s+.*auth\.md/im.test(originalAuthMd),
   'fixture assumption broken: auth.md no longer has an H1 containing "auth.md"');
 
-testFiles('a missing auth.md fails closed', { 'auth.md': null }, 1, 'auth.md is missing');
+testFiles('a missing auth.md is rejected', { 'auth.md': null }, 1, 'auth.md is missing');
 
-testFiles('auth.md retitled to a heading without "auth.md" fails closed',
+testFiles('auth.md retitled to a heading without "auth.md" is rejected',
   { 'auth.md': originalAuthMd.replace(/^#\s+.*$/m, '# Authentication') },
   1, 'H1 heading containing "auth.md"');
 
-// Demoting the heading breaks discovery just as surely as renaming it: the
-// document must be found by an H1, not by any heading that mentions the name.
-testFiles('auth.md with the name only in an H2 fails closed',
+testFiles('auth.md with the name only in an H2 is rejected',
   { 'auth.md': originalAuthMd.replace(/^#\s+(.*)$/m, '## $1') },
   1, 'H1 heading containing "auth.md"');
 
-// "contains" is the requirement, not equality — a titled variant must pass.
 testFiles('auth.md with a titled H1 containing the name passes',
   { 'auth.md': originalAuthMd.replace(/^#\s+.*$/m, "# Jared Burrows' auth.md") }, 0);
 
-// --- T4: JSON-LD. Nothing renders it and vnu never reads inside the script
-// element, so a block that stops parsing breaks in complete silence: the page
-// looks perfect and search engines drop the whole thing. The mutations below
-// are structural rather than field-by-field on purpose — they must keep
-// working when the block is restructured.
+// --- JSON-LD. These edits don't depend on which fields the block has.
 const JSONLD_BLOCK = /(<script[^>]*type="application\/ld\+json"[^>]*>)([\s\S]*?)(<\/script>)/i;
 assert.ok(JSONLD_BLOCK.test(originalIndexHtml),
   'fixture assumption broken: index.html no longer has a JSON-LD block');
@@ -509,38 +404,30 @@ assert.ok(JSONLD_BLOCK.test(originalIndexHtml),
 const mutateJsonLd = (transform: (body: string) => string): string =>
   originalIndexHtml.replace(JSONLD_BLOCK, (match, open, body, close) => `${open}${transform(body)}${close}`);
 
-// A trailing comma is the classic hand-edit defect: valid-looking, fatal to
-// every consumer, and invisible on the rendered page.
-testFiles('a trailing comma in the JSON-LD block fails closed', {
+testFiles('a trailing comma in the JSON-LD block is rejected', {
   'index.html': mutateJsonLd((body) => {
     const close = body.lastIndexOf('}');
     return `${body.slice(0, close)},${body.slice(close)}`;
   }),
 }, 1, 'index.html JSON-LD block 1 is not valid JSON');
 
-// A typo'd @context parses fine and means nothing: every field below it stops
-// being schema.org vocabulary.
-testFiles('a JSON-LD @context that is not schema.org fails closed', {
+testFiles('a JSON-LD @context that is not schema.org is rejected', {
   'index.html': mutateJsonLd((body) =>
     body.replace(/("@context"\s*:\s*)"[^"]*"/, '$1"https://example.org"')),
-}, 1, 'it must resolve to the schema.org host');
+}, 1, 'It must resolve to the schema.org host');
 
-// A lookalike host is the typo this guard is actually for: every one of these
-// CONTAINS the string "schema.org", so a substring test passes them while a
-// consumer resolves the context to a host that serves no vocabulary at all.
+// Each of these contains "schema.org" and is another host.
 for (const lookalike of [
   'https://schema.org.org',
   'https://schema.org.example.com',
   'https://notschema.org',
 ]) {
-  testFiles(`a JSON-LD @context of ${lookalike} fails closed`, {
+  testFiles(`a JSON-LD @context of ${lookalike} is rejected`, {
     'index.html': mutateJsonLd((body) =>
       body.replace(/("@context"\s*:\s*)"[^"]*"/, `$1"${lookalike}"`)),
-  }, 1, 'it must resolve to the schema.org host');
+  }, 1, 'It must resolve to the schema.org host');
 }
 
-// ...and the guard must not over-tighten: the legacy http:// form and an array
-// context are both real, both resolve to the schema.org host, and must pass.
 testFiles('a JSON-LD @context of http://schema.org passes', {
   'index.html': mutateJsonLd((body) =>
     body.replace(/("@context"\s*:\s*)"[^"]*"/, '$1"http://schema.org"')),
@@ -551,8 +438,6 @@ testFiles('a JSON-LD @context array containing schema.org passes', {
     body.replace(/("@context"\s*:\s*)"[^"]*"/, '$1["https://example.org/ctx", "https://schema.org"]')),
 }, 0);
 
-// More than one block is the shape this site is heading for (a second block
-// alongside the first), so each has to be parsed and named on its own.
 const SECOND_BLOCK = (json: string) => `<script type="application/ld+json">${json}</script>`;
 const withSecondBlock = (json: string) =>
   originalIndexHtml.replace(JSONLD_BLOCK, (match) => `${match}\n    ${SECOND_BLOCK(json)}`);
@@ -561,18 +446,12 @@ testFiles('a second, valid JSON-LD block passes', {
   'index.html': withSecondBlock('{"@context": "https://schema.org", "@type": "WebSite", "name": "Jared Burrows", "url": "https://jaredsburrows.com/"}'),
 }, 0);
 
-testFiles('a malformed second JSON-LD block fails closed naming block 2', {
+testFiles('a malformed second JSON-LD block is rejected naming block 2', {
   'index.html': withSecondBlock('{"@context": "https://schema.org", "@type": "WebSite",}'),
 }, 1, 'index.html JSON-LD block 2 is not valid JSON');
 
-// --- S11: same-origin ABSOLUTE references. og:image, twitter:image and the
-// JSON-LD image must be absolute for the scrapers, and the two files they name
-// are referenced by nothing else — so before this check a rename of either
-// left dangling references with the build green. Image TTLs are 30 days and a
-// Cloudflare purge never reaches a browser cache, which makes the rename the
-// only cache-bust available: a half-done one is a 30-day 404. The meta tags
-// name the wide social card and the JSON-LD names the portrait, so each file
-// gets its own rename.
+// --- Absolute URLs on this origin name local files too. The meta tags name the social card
+// and the JSON-LD names the portrait.
 const AVATAR = 'static/image/avatar-460.jpg';
 const SOCIAL_CARD = 'static/image/social-card.jpg';
 for (const image of [AVATAR, SOCIAL_CARD]) {
@@ -582,49 +461,37 @@ for (const image of [AVATAR, SOCIAL_CARD]) {
     `fixture assumption broken: ${image} is now referenced relatively too, so the absolute refs are no longer the only ones`);
 }
 
-testFiles(`renaming ${SOCIAL_CARD} without updating the meta tags fails closed`, {
+testFiles(`renaming ${SOCIAL_CARD} without updating the meta tags is rejected`, {
   [SOCIAL_CARD]: null,
   'static/image/social-card-2.jpg': 'not really a JPEG, and existence is all that is checked',
 }, 1, `index.html references missing file /${SOCIAL_CARD}`);
 
-testFiles(`renaming ${AVATAR} without updating the JSON-LD fails closed`, {
+testFiles(`renaming ${AVATAR} without updating the JSON-LD is rejected`, {
   [AVATAR]: null,
   'static/image/avatar-461.jpg': 'not really a JPEG, and existence is all that is checked',
 }, 1, `index.html JSON-LD block 1 references missing file /${AVATAR}`);
 
-// og:image and twitter:image name one picture and are held to each other, so
-// a fixture that moves the first moves the second with it — otherwise it trips
-// that guard instead of the reference check it is here to test.
+// The two tags must name one picture, so tests change them together.
 const PREVIEW_IMAGE = /((?:property="og:image"|name="twitter:image") content=)"[^"]+"/g;
 assert.strictEqual((originalIndexHtml.match(PREVIEW_IMAGE) ?? []).length, 2,
   'fixture assumption broken: index.html no longer has exactly one og:image and one twitter:image');
 
-testFiles('an og:image pointing at a file that does not exist fails closed', {
+testFiles('an og:image pointing at a file that does not exist is rejected', {
   'index.html': originalIndexHtml.replace(PREVIEW_IMAGE, '$1"https://jaredsburrows.com/static/image/avatar-gone.jpg"'),
 }, 1, 'index.html references missing file /static/image/avatar-gone.jpg');
 
-// The JSON-LD image is the same absolute URL in a place the attribute walk
-// cannot see, so it needs its own proof.
-testFiles('a JSON-LD image pointing at a file that does not exist fails closed', {
+testFiles('a JSON-LD image pointing at a file that does not exist is rejected', {
   'index.html': mutateJsonLd((body) =>
     body.replace(/("image"\s*:\s*"https:\/\/jaredsburrows\.com)\/[^"]+"/, '$1/static/image/avatar-gone.jpg"')),
 }, 1, 'JSON-LD block 1 references missing file /static/image/avatar-gone.jpg');
 
-// The other half of the invariant: only SAME-origin absolute URLs name a file
-// in this tree. A third-party image URL is not a local reference and must not
-// be reported as a missing file, or the check would be unusable. It still fails
-// as a preview image, because nothing here can measure it (S51) — a different
-// message, and the one this expects.
+// A URL on another host is not a local file. It still fails as a preview image, because it
+// cannot be measured here.
 const OFF_ORIGIN_IMAGE = 'which is not an absolute URL on https://jaredsburrows.com';
 testFiles('an off-origin og:image is not treated as a local file', {
   'index.html': originalIndexHtml.replace(PREVIEW_IMAGE, '$1"https://example.com/avatar.jpg"'),
 }, 1, OFF_ORIGIN_IMAGE, 'references missing file');
-// --- ARD capability manifest. Two hand-maintained copies of one document at
-// two well-known paths, plus a robots.txt pointer and two head link tags. None
-// of it renders, nothing at runtime reads it, and a conforming robots parser
-// ignores the directive it does not know — so every failure mode below is
-// silent in a browser and only shows up as an agent fetching a capability that
-// is not there, which is worse than publishing nothing.
+// --- ARD capability manifest, published at two paths and linked from robots.txt.
 const AI_CATALOG = '.well-known/ai-catalog.json';
 const ARD = '.well-known/ard.json';
 const originalAiCatalog = fs.readFileSync(path.join(repoRoot, AI_CATALOG), 'utf8');
@@ -636,44 +503,31 @@ assert.ok(originalAiCatalog.includes('https://jaredsburrows.com/api/openapi.json
 assert.ok(/^Agentmap:\s*\S+$/m.test(originalRobots),
   'fixture assumption broken: robots.txt no longer has an Agentmap directive');
 
-// Edit one copy to valid-but-different and the pair silently disagrees about
-// what this origin offers, depending on which path the agent's spec revision
-// told it to fetch. One character is enough to prove the check is byte-exact
-// rather than structural.
-testFiles('a one-character drift between the two manifest copies fails closed',
+testFiles('a one-character drift between the two manifest copies is rejected',
   { [ARD]: originalAiCatalog.replace('"Talks dataset"', '"Talks Dataset"') },
   1, 'are not byte-identical');
 
-// A manifest that does not parse is worse than no manifest: the well-known
-// path answers 200, so a client stops looking for one.
-testFiles('a manifest that is not valid JSON fails closed',
+testFiles('a manifest that is not valid JSON is rejected',
   { [AI_CATALOG]: originalAiCatalog.replace('"entries": [', '"entries": [,') },
   1, `${AI_CATALOG} is not valid JSON`);
 
-// One well-known path missing entirely (not just malformed) is its own
-// failure mode — the read() call throws before JSON.parse ever runs — and
-// nothing above exercises it.
-testFiles('one manifest copy missing entirely fails closed',
+testFiles('one manifest copy missing entirely is rejected',
   { [ARD]: null },
-  1, `${ARD} is missing — the ARD manifest is published at both well-known paths`);
+  1, `${ARD} is missing. The ARD manifest is published at both well-known paths`);
 
-// The truthfulness gate, mechanised: renaming or deleting an advertised file
-// must not leave the manifest pointing at a 404. Both copies are mutated so the
-// byte-equality check stays quiet and the URL check is what fires.
-testFiles('an entry url pointing at a missing file fails closed', (() => {
+// Both copies are changed, so that only the URL check fails.
+testFiles('an entry url pointing at a missing file is rejected', (() => {
   const broken = originalAiCatalog.replace('/api/openapi.json', '/api/nope.json');
   assert.notStrictEqual(broken, originalAiCatalog, 'fixture assumption broken: no openapi.json url to break');
   return { [AI_CATALOG]: broken, [ARD]: broken };
 })(), 1, 'references missing file /api/nope.json');
 
-// ARD Section 4.3: exactly one of url or data. Both is ambiguous about which
-// is authoritative; neither is an entry that resolves to nothing.
 const ardEntryMutations: Array<[string, (entry: any) => any, string]> = [
   ['both url and data', (entry) => ({ ...entry, data: { talks: [] } }), 'has both'],
   ['neither url nor data', ({ url, ...entry }) => entry, 'has neither'],
 ];
 for (const [name, mutate, expected] of ardEntryMutations) {
-  testFiles(`an entry with ${name} fails closed`, (() => {
+  testFiles(`an entry with ${name} is rejected`, (() => {
     const manifest = JSON.parse(originalAiCatalog);
     manifest.entries[0] = mutate(manifest.entries[0]);
     const text = JSON.stringify(manifest, null, 2);
@@ -681,27 +535,12 @@ for (const [name, mutate, expected] of ardEntryMutations) {
   })(), 1, `entry 1 must have exactly one of url or data (ARD Section 4.3) but ${expected}`);
 }
 
-// The Agentmap URL is checked against the tree for the same reason as the
-// entry urls, and it needs the check more: no crawler, no page and no other
-// invariant would ever report it.
-testFiles('a robots.txt Agentmap pointing at a missing file fails closed',
+testFiles('a robots.txt Agentmap pointing at a missing file is rejected',
   { 'robots.txt': originalRobots.replace(/^Agentmap:.*$/m, 'Agentmap: https://jaredsburrows.com/.well-known/nope.json') },
   1, 'robots.txt Agentmap references missing file /.well-known/nope.json');
 
-// --- S12: every same-origin URL check must fail CLOSED on a path that escapes
-// the repo. The unfixed checkLocal sliced off the query/fragment, stripped ONE
-// leading slash and called path.join(root, …) with no normalization and no
-// containment check, so a url with enough `..` segments to clamp at the
-// filesystem root landed on a real file outside the tree, fs.existsSync
-// returned true and the truthfulness gate stayed silent — green-lighting a
-// manifest whose url every real client normalizes to
-// https://jaredsburrows.com/etc/hosts, a 404 in production.
-//
-// The traversal is deliberately deeper than any plausible tree: `path.join`
-// clamps at `/`, so the escape target does not depend on how deep the scratch
-// directory happens to sit (four segments is enough from the repo root but not
-// from a macOS `/var/folders/...` temp dir, which would make the test pass for
-// the wrong reason).
+// --- A URL with `..` must not match a file outside the site. The path is deep enough to reach
+// the file system root from any temporary directory.
 const ESCAPE_TARGET = '/etc/hosts';
 const TRAVERSAL = `/${'../'.repeat(10)}${ESCAPE_TARGET.slice(1)}`;
 const ENCODED_TRAVERSAL = `/${'%2e%2e%2f'.repeat(10)}${ESCAPE_TARGET.slice(1)}`;
@@ -717,29 +556,18 @@ const withManifestUrl = (url: string) => {
   return { [AI_CATALOG]: text, [ARD]: text };
 };
 
-// Raw `..` segments: the URL parser collapses them exactly as a browser does,
-// so the entry is judged as /etc/hosts on this origin — a path this tree does
-// not contain. Exit 0 before the fix, exit 1 after.
-testFiles('a manifest entry url with a ../ traversal out of the repo fails closed',
+testFiles('a manifest entry url with a ../ traversal out of the repo is rejected',
   withManifestUrl(`${'https://jaredsburrows.com'}${TRAVERSAL}`),
   1, `references missing file ${TRAVERSAL}`);
 
-// Percent-encoded traversal: `%2e%2e%2f…` is one opaque segment to the URL
-// parser, so only decoding exposes the `../`, which is why containment is
-// checked after the decode and not before. This one already exited non-zero
-// before the fix, but for the wrong reason (the unfixed check never decoded,
-// so it looked for a file literally named `%2e%2e%2f…`); the message assertion
-// is what pins it to the containment guard.
-testFiles('a manifest entry url with a percent-encoded traversal fails closed',
+// The URL parser leaves `%2e%2e%2f` alone, so only the decoded path shows the `../`. The
+// message proves that the containment check caught it.
+testFiles('a manifest entry url with a percent-encoded traversal is rejected',
   withManifestUrl(`${'https://jaredsburrows.com'}${ENCODED_TRAVERSAL}`),
   1, 'escapes the site root');
 
-// --- The authentication policy's manifest entry. Without it, an agent that
-// reads the manifest instead of crawling the site learns the API exists and
-// never learns it needs no credential -- so it either guesses or gives up on
-// the one question it has to settle first. Both copies are mutated together,
-// because the byte-equality check fires before the entries are parsed and would
-// otherwise be the error under test.
+// --- The manifest entry for the authentication policy. Both copies are changed, or the byte
+// comparison would fail first.
 const AUTH_ENTRY_ID = 'urn:air:jaredsburrows.com:policy:auth';
 assert.ok(originalAiCatalog.includes(AUTH_ENTRY_ID),
   `fixture assumption broken: ${AI_CATALOG} no longer advertises ${AUTH_ENTRY_ID}`);
@@ -752,81 +580,52 @@ const bothManifests = (mutate: (manifest: any) => void): Record<string, string> 
   return { [AI_CATALOG]: text, [ARD]: text };
 };
 
-testFiles('a manifest with no authentication-policy entry fails closed',
+testFiles('a manifest with no authentication-policy entry is rejected',
   bothManifests((manifest) => {
     manifest.entries = manifest.entries.filter((entry: any) => entry.identifier !== AUTH_ENTRY_ID);
   }),
   1, `has no ${AUTH_ENTRY_ID} entry`);
 
-// Present but pointing elsewhere is the subtler regression: the manifest still
-// looks complete, and the entry resolves to a real document, so nothing else in
-// the build objects -- an agent just reads the wrong one.
-testFiles('an authentication-policy entry pointing at another document fails closed',
+testFiles('an authentication-policy entry pointing at another document is rejected',
   bothManifests((manifest) => {
     const entry = manifest.entries.find((candidate: any) => candidate.identifier === AUTH_ENTRY_ID);
     entry.url = 'https://jaredsburrows.com/index.md';
   }),
   1, 'rather than /auth.md');
 
-// --- auth.md must document /mcp for as long as a server card is published.
-// Deleting the section is the realistic way this regresses: the card stays, the
-// server stays, and the document that exists to answer "does this need a
-// token?" quietly stops answering it for the newest thing on the origin.
-testFiles('auth.md with its /mcp section removed fails closed while a card is published',
+// --- auth.md must say whether /mcp needs credentials.
+testFiles('auth.md with its /mcp section removed is rejected while a card is published',
   { 'auth.md': originalAuthMd.replace(/\n## The MCP server[\s\S]*$/, '\n') },
   1, 'auth.md never mentions /mcp');
 
-// The Agentmap directive reaches the same helper, so the single fix covers it …
-testFiles('a robots.txt Agentmap with a ../ traversal out of the repo fails closed',
+testFiles('a robots.txt Agentmap with a ../ traversal out of the repo is rejected',
   { 'robots.txt': originalRobots.replace(/^Agentmap:.*$/m, `Agentmap: https://jaredsburrows.com${TRAVERSAL}`) },
   1, `robots.txt Agentmap references missing file ${TRAVERSAL}`);
 
-// … and so does the pre-existing api-catalog href caller, which had the same
-// defect and is closed by the same change instead of a per-call-site guard.
-testFiles('an api-catalog href with a ../ traversal out of the repo fails closed',
+testFiles('an api-catalog href with a ../ traversal out of the repo is rejected',
   {
     '.well-known/api-catalog': fs.readFileSync(path.join(repoRoot, '.well-known/api-catalog'), 'utf8')
       .replace('https://jaredsburrows.com/api/openapi.json', `https://jaredsburrows.com${TRAVERSAL}`),
   },
   1, `.well-known/api-catalog entry 1 references missing file ${TRAVERSAL}`);
 
-// The same-origin walk added for S11 is a second family of callers — the
-// widened content="" attribute walk and the recursive JSON-LD walk both hand
-// sameOriginPath's output to checkLocal, so containment has to hold on that
-// route too. It does, because the guard lives in checkLocal rather than at any
-// call site: sameOriginPath strips the origin, checkLocal resolves what is
-// left against the same origin again, and the `..` collapses either way.
-testFiles('a JSON-LD same-origin URL with a ../ traversal out of the repo fails closed', {
+testFiles('a JSON-LD same-origin URL with a ../ traversal out of the repo is rejected', {
   'index.html': mutateJsonLd((body) =>
     body.replace(/("image"\s*:\s*"https:\/\/jaredsburrows\.com)\/[^"]+"/, `$1${TRAVERSAL}"`)),
 }, 1, `index.html JSON-LD block 1 references missing file ${TRAVERSAL}`);
 
-// The same walk, percent-encoded: this is the only JSON-LD case that reaches
-// the decode step. The raw-`..` case above collapses in the URL parser, so it
-// is judged missing and never exercises decodeURIComponent; `%2e%2e%2f` stays
-// one opaque segment until the decode, and only then does containment have
-// anything to catch. Asserting on 'escapes the site root' rather than a
-// missing-file message is what pins it to the containment guard instead of
-// letting a literal lookup for a file named `%2e%2e%2f…` pass it for free.
-testFiles('a JSON-LD image with a percent-encoded traversal fails closed', {
+testFiles('a JSON-LD image with a percent-encoded traversal is rejected', {
   'index.html': mutateJsonLd((body) =>
     body.replace(/("image"\s*:\s*"https:\/\/jaredsburrows\.com)\/[^"]+"/, `$1${ENCODED_TRAVERSAL}"`)),
 }, 1, 'escapes the site root');
 
-testFiles('an og:image with a ../ traversal out of the repo fails closed', {
+testFiles('an og:image with a ../ traversal out of the repo is rejected', {
   'index.html': originalIndexHtml.replace(
     /(property="og:image" content="https:\/\/jaredsburrows\.com)\/[^"]+"/,
     `$1${TRAVERSAL}"`),
 }, 1, `index.html references missing file ${TRAVERSAL}`);
 
-// --- S18: which references are ours is decided by the parsed HOST, not by a
-// string prefix. `https://jaredsburrows.com/…` is one of several forms every
-// client resolves to this origin, and while the prefix test was right about
-// lookalikes it skipped all the others as "off-origin" — so the S11 rename
-// invariant could be switched back off by REWRITING a reference instead of
-// deleting it, which is the easier mistake of the two to make by accident: a
-// protocol-relative og:image is a normal thing to write. Every case below was
-// exit 0 before the fix, with the referenced file genuinely absent.
+// --- The same origin has several spellings, and a browser resolves each one here.
 const GONE = '/static/image/avatar-gone.jpg';
 const withOgImage = (value: string) =>
   originalIndexHtml.replace(PREVIEW_IMAGE, (_, lead) => `${lead}"${value}"`);
@@ -837,10 +636,7 @@ assert.notStrictEqual(withOgImage('x'), originalIndexHtml,
 assert.notStrictEqual(withJsonLdImage('x'), originalIndexHtml,
   'fixture assumption broken: the JSON-LD block has no image field to rewrite');
 
-// The third element is how the same origin has to be SPELLED inside a JSON
-// string, which differs only for the backslash form: `\` is an escape
-// character to JSON, so the block has to carry `\\` to mean the one backslash
-// a consumer then resolves.
+// The third value is the spelling inside a JSON string, where a backslash is escaped.
 for (const [origin, why, jsonOrigin = origin] of [
   ['//jaredsburrows.com', 'protocol-relative, which every scraper resolves against the page origin'],
   ['http://jaredsburrows.com', 'the legacy scheme, which redirects here rather than going elsewhere'],
@@ -848,18 +644,16 @@ for (const [origin, why, jsonOrigin = origin] of [
   ['https://jaredsburrows.com:443', 'the default port spelled out, which is the same origin'],
   ['https:/\\jaredsburrows.com', 'a backslash separator, which the URL parser normalises to /', 'https:/\\\\jaredsburrows.com'],
 ]) {
-  testFiles(`an og:image of ${origin}${GONE} fails closed (${why})`,
+  testFiles(`an og:image of ${origin}${GONE} is rejected (${why})`,
     { 'index.html': withOgImage(`${origin}${GONE}`) },
     1, `index.html references missing file ${GONE}`);
 
-  testFiles(`a JSON-LD image of ${origin}${GONE} fails closed (${why})`,
+  testFiles(`a JSON-LD image of ${origin}${GONE} is rejected (${why})`,
     { 'index.html': withJsonLdImage(`${jsonOrigin}${GONE}`) },
     1, `index.html JSON-LD block 1 references missing file ${GONE}`);
 }
 
-// The other half, and the half a host check is easy to get wrong: none of
-// these is this origin, so none of them names a file in this tree and none may
-// be reported as missing. A subdomain is another host too.
+// These are other hosts, and so is a subdomain.
 for (const offOrigin of [
   'https://jaredsburrows.com.evil.test',
   'https://notjaredsburrows.com',
@@ -875,16 +669,11 @@ for (const offOrigin of [
     { 'index.html': withJsonLdImage(`${offOrigin}${GONE}`) }, 0);
 }
 
-// Prose in a content="" attribute must stay prose: parsing every value against
-// the site origin — rather than only the ones carrying an authority — would
-// turn the description, the viewport and the CSP mirror into file references
-// and fail the build on a sentence.
+// Text in a content="" attribute must not be read as a file name.
 testFiles('a description that starts with a word and a colon is still prose',
   withDescription('Android: Kotlin, Gradle, and //100% coverage.'), 0);
 
-// The api-catalog hrefs ran the same string-prefix test and had the same blind
-// spot, so the single helper closes both. Same for the robots.txt Agentmap.
-testFiles('an api-catalog href of //jaredsburrows.com/api/nope.json fails closed', {
+testFiles('an api-catalog href of //jaredsburrows.com/api/nope.json is rejected', {
   '.well-known/api-catalog': originalCatalog.replace(
     'https://jaredsburrows.com/api/openapi.json', '//jaredsburrows.com/api/nope.json'),
 }, 1, '.well-known/api-catalog entry 1 references missing file /api/nope.json');
@@ -894,30 +683,17 @@ testFiles('an api-catalog href on a lookalike host is not checked against this t
     'https://jaredsburrows.com/api/openapi.json', 'https://jaredsburrows.com.evil.test/api/nope.json'),
 }, 0);
 
-testFiles('a robots.txt Agentmap of //jaredsburrows.com/.well-known/nope.json fails closed', {
+testFiles('a robots.txt Agentmap of //jaredsburrows.com/.well-known/nope.json is rejected', {
   'robots.txt': originalRobots.replace(/^Agentmap:.*$/m, 'Agentmap: //jaredsburrows.com/.well-known/nope.json'),
 }, 1, 'robots.txt Agentmap references missing file /.well-known/nope.json');
 
-// --- S19: the HTML tokenizer ends script data at `</script` followed by a
-// space, tab, LF, FF, `/` or `>`, while the block match only stops at a
-// literal `</script>`. Every body below is valid JSON and was read in full —
-// and reported clean — while a browser or scraper stopped at the breakout and
-// parsed the rest as markup, into a page whose script-src is 'self'
-// the CSP's hashes. Nothing in the committed blocks is anywhere near this
-// today; the guard is what keeps the class closed as `description` and the
-// other free-prose fields get edited again.
+// --- A browser ends a script element at `</script` followed by a space or a slash, and
+// comment markers change how it reads the rest.
 const addJsonLdField = (field: string) =>
   mutateJsonLd((body) => body.replace(/("@type"\s*:)/, `${field},\n        $1`));
 assert.notStrictEqual(addJsonLdField('"x": 1'), originalIndexHtml,
   'fixture assumption broken: the JSON-LD block has no @type to insert a field before');
 
-// The comment family needs more than `-->`: the tokenizer has a
-// comment-end-BANG state, so `--!>` closes a comment too, and the abrupt-close
-// forms `<!-->` and `<!--->` are whole comments in themselves. A guard that
-// knew only `-->` was incomplete in exactly the way S19 is about (CodeQL
-// js/bad-tag-filter, alert 8 on PR #147) — these blocks sit BETWEEN HTML
-// comments, so a body carrying one of these ends a construct a reader thinks
-// encloses it.
 for (const [breakout, why] of [
   ['</script  >', 'whitespace after the tag name ends it just as `>` does'],
   ['</script/>', 'a slash ends it too'],
@@ -927,25 +703,17 @@ for (const [breakout, why] of [
   ['<!-->', 'an abrupt-closed empty comment, caught by the <!-- branch'],
   ['<!--->', 'the same with the dash the comment-start-dash state swallows'],
 ]) {
-  testFiles(`a JSON-LD string containing ${breakout} fails closed (${why})`, {
+  testFiles(`a JSON-LD string containing ${breakout} is rejected (${why})`, {
     'index.html': addJsonLdField(`"alternateName": "x${breakout}<script>alert(1)<\\/script>"`),
   }, 1, 'index.html JSON-LD block 1 contains a sequence that ends the script element early');
 }
 
-// … and the escape the message tells the author to use has to actually pass,
-// or the guard just moves the problem: `<\/script` is the same string to JSON
-// and invisible to every HTML tokenizer.
 testFiles('a JSON-LD string with a correctly escaped <\\/script passes', {
   'index.html': addJsonLdField('"alternateName": "x<\\/script><script>alert(1)<\\/script>"'),
 }, 0);
 
-// --- S20: the same-origin walk recursed once per nesting level and was called
-// outside the try guarding JSON.parse, so a deep block threw an uncaught
-// RangeError — a stack trace with no message and no file name, and none of the
-// four invariants declared after the JSON-LD loop (API catalog, auth.md
-// discovery, _headers overlap, _redirects syntax) ever ran. Deleting auth.md
-// alongside the deep block is what proves they run now: before the fix that
-// second error was never reported at all.
+// --- A deeply nested block must be reported, and not overflow the stack and stop the checks
+// after it. The missing auth.md proves that they still run.
 const NESTED_LEVELS = 20000;
 const nestedBlock = (levels: number) =>
   `{"@context": "https://schema.org", "@type": "Person", "deep": ${'{"a": '.repeat(levels)}1${'}'.repeat(levels)}}`;
@@ -955,14 +723,10 @@ testFiles(`a JSON-LD block nested ${NESTED_LEVELS} levels deep fails by name, an
   'auth.md': null,
 }, 1, ['index.html JSON-LD block 2 nests more than', 'auth.md is missing']);
 
-// The depth cap is far above anything hand-written: ordinary nesting passes.
 testFiles('an ordinarily nested JSON-LD block passes', {
   'index.html': withSecondBlock(nestedBlock(20)),
 }, 0);
-// --- /index.md, the markdown twin of the homepage. For an agent that sends
-// `Accept: text/markdown` src/worker.mts makes this file the homepage, and
-// nothing renders it, so every mutation below ships a broken or stale homepage
-// to agents against a green browser experience and an otherwise green build.
+// --- /index.md, the markdown copy of the homepage.
 const originalTalksJson = fs.readFileSync(path.join(repoRoot, 'api/talks.json'), 'utf8');
 const ALTERNATE_LINK = '<link rel="alternate" type="text/markdown" href="/index.md">';
 assert.ok(/^#[ \t]+\S/.test(originalIndexMd),
@@ -972,25 +736,17 @@ assert.ok(originalIndexHtml.includes(ALTERNATE_LINK),
 assert.ok(/^\s+Vary:\s*Accept\b/m.test(originalHeaders),
   'fixture assumption broken: _headers no longer sets Vary: Accept');
 
-// Deleting the twin leaves the Worker with nothing to serve: / would answer
-// `Accept: text/markdown` with the HTML page, silently, forever.
-testFiles('a missing index.md fails closed', { 'index.md': null }, 1, 'index.md is missing');
+testFiles('a missing index.md is rejected', { 'index.md': null }, 1, 'index.md is missing');
 
-// Front matter is both a broken title (the H1 is no longer first) and the
-// leading edge of the generator this site does not have.
-testFiles('index.md with front matter ahead of the H1 fails closed',
+testFiles('index.md with front matter ahead of the H1 is rejected',
   { 'index.md': `---\ntitle: Jared Burrows\n---\n\n${originalIndexMd}` },
   1, 'does not start with an ATX H1');
 
-// Demoting the title is the same failure without the visual tell.
-testFiles('index.md whose title is an H2 fails closed',
+testFiles('index.md whose title is an H2 is rejected',
   { 'index.md': originalIndexMd.replace(/^#[ \t]+/, '## ') },
   1, 'does not start with an ATX H1');
 
-// The realistic drift: README says to add a talk to talks.js and mirror it into
-// api/talks.json — neither step mentions the twin, so both are updated here and
-// only index.md is left behind, exactly as it would happen in practice.
-testFiles('a talk added to talks.js and api/talks.json but not index.md fails closed', (() => {
+testFiles('a talk added to talks.js and api/talks.json but not index.md is rejected', (() => {
   const talk = { date: '2018-01-01', title: 'Unpublished Twin Talk', where: 'Nowhere', location: 'Nowhere, USA' };
   return {
     'static/js/talks.js': originalTalksJs.replace('window.TALKS = [',
@@ -999,76 +755,61 @@ testFiles('a talk added to talks.js and api/talks.json but not index.md fails cl
   };
 })(), 1, 'does not list the talk "Unpublished Twin Talk"');
 
-// Dropping a talk from the twin alone is the same drift seen from the other
-// side, and it is the one a human proofreading index.md can cause by accident.
-testFiles('a talk deleted from index.md alone fails closed',
+testFiles('a talk deleted from index.md alone is rejected',
   { 'index.md': originalIndexMd.split('\n').filter((line) => !line.includes('Make Your Build Great Again')).join('\n') },
   1, 'does not list the talk "Make Your Build Great Again"');
 
-// rel=alternate is the only discovery path that survives the Worker being rolled
-// back, so losing it is a real regression even while / still serves markdown.
-testFiles('index.html without the rel=alternate markdown link fails closed',
+testFiles('index.html without the rel=alternate markdown link is rejected',
   { 'index.html': originalIndexHtml.replace(ALTERNATE_LINK, '') },
   1, 'no <link rel="alternate" type="text/markdown">');
 
-// Only the head counts: a link element parsed out of the body is not part of
-// the document metadata agents read, so it must not satisfy the requirement.
-testFiles('the rel=alternate link in the body rather than the head fails closed',
+testFiles('the rel=alternate link in the body rather than the head is rejected',
   { 'index.html': originalIndexHtml.replace(ALTERNATE_LINK, '').replace('<body>', `<body>\n    ${ALTERNATE_LINK}`) },
   1, 'no <link rel="alternate" type="text/markdown">');
 
-// A link that resolves to a real file but the wrong one passes the existing
-// file-reference check, so only an explicit target check catches it.
-testFiles('the rel=alternate link pointing at another markdown file fails closed',
+// The link names a real file, so the missing-file check does not catch it.
+testFiles('the rel=alternate link pointing at another markdown file is rejected',
   { 'index.html': originalIndexHtml.replace(ALTERNATE_LINK, ALTERNATE_LINK.replace('/index.md', '/auth.md')) },
   1, 'does not point at /index.md');
 
-// Without Vary: Accept a downstream cache may reuse one representation for the
-// other — the markdown homepage served to a browser, or vice versa.
-testFiles('dropping Vary: Accept from the "/" rule fails closed',
+testFiles('dropping Vary: Accept from the "/" rule is rejected',
   { '_headers': originalHeaders.split('\n').filter((line) => line.trim() !== 'Vary: Accept').join('\n') },
   1, 'does not set Vary: Accept');
 
-// Vary is a list header: adding a second field name must not read as removing
-// the first.
 testFiles('Vary listing Accept alongside another field passes',
   { '_headers': originalHeaders.replace('Vary: Accept', 'Vary: Accept, Accept-Encoding') }, 0);
 
-// --- S47: COOP on every page, and never its two siblings.
+// --- Cross-Origin-Opener-Policy on every page, and never the two related headers.
 const COOP_LINE = '  Cross-Origin-Opener-Policy: same-origin\n';
 assert.equal(originalHeaders.split(COOP_LINE).length, 2,
   'fixture assumption broken: _headers no longer sets Cross-Origin-Opener-Policy: same-origin exactly once');
 assert.ok(originalHeaders.includes('\n/\n'),
   'fixture assumption broken: _headers no longer has a "/" rule to move COOP onto');
 
-testFiles('dropping COOP from the "/*" rule fails closed',
+testFiles('dropping COOP from the "/*" rule is rejected',
   { '_headers': originalHeaders.replace(COOP_LINE, '') },
   1, 'must set Cross-Origin-Opener-Policy: same-origin');
 
-// same-origin-allow-popups keeps the opener for windows this site opens, which
-// is a weaker policy than S47 asked for, not an equivalent spelling.
-testFiles('a weaker COOP value fails closed',
+// same-origin-allow-popups is weaker: it keeps the opener for windows this site opens.
+testFiles('a weaker COOP value is rejected',
   { '_headers': originalHeaders.replace(COOP_LINE, '  Cross-Origin-Opener-Policy: same-origin-allow-popups\n') },
   1, 'must set Cross-Origin-Opener-Policy: same-origin');
 
-testFiles('COOP moved off "/*" onto "/" alone fails closed',
+testFiles('COOP moved off "/*" onto "/" alone is rejected',
   { '_headers': originalHeaders.replace(COOP_LINE, '').replace('\n/\n', '\n/\n  Cross-Origin-Opener-Policy: same-origin\n') },
   1, 'must set Cross-Origin-Opener-Policy: same-origin');
 
-// S50: field names are case-insensitive, so a lowercase spelling on a later
-// rule joins onto /*'s value just the same.
+// Header names are case-insensitive, so a lowercase one joins the value from /* too.
 assert.ok(originalHeaders.includes('\n/api/*\n'),
   'fixture assumption broken: _headers no longer has an "/api/*" rule to override COOP on');
-testFiles('a lowercase COOP override on "/api/*" fails closed',
+testFiles('a lowercase COOP override on "/api/*" is rejected',
   { '_headers': originalHeaders.replace('\n/api/*\n', '\n/api/*\n  cross-origin-opener-policy: unsafe-none\n') },
-  1, ['only "/*" may set it', 'Cross-Origin-Opener-Policy is set by overlapping rules /* and /api/*']);
+  1, ['Only "/*" may set it', 'Cross-Origin-Opener-Policy is set by overlapping rules /* and /api/*']);
 
 testFiles('a lowercase duplicate of another "/*" header fails the overlap check',
   { '_headers': originalHeaders.replace('\n/api/*\n', '\n/api/*\n  x-content-type-options: nosniff\n') },
   1, 'X-Content-Type-Options is set by overlapping rules /* and /api/*');
 
-// The same gap on the S46 type: a lowercase content-type on /api/* would join
-// onto the exact /api/ rule's charset type.
 testFiles('a lowercase Content-Type on "/api/*" fails the overlap check against "/api/"',
   { '_headers': originalHeaders.replace('\n/api/*\n', '\n/api/*\n  content-type: application/json\n') },
   1, 'is set by overlapping rules /api/ and /api/*');
@@ -1079,13 +820,12 @@ for (const header of [
   'cross-origin-embedder-policy: require-corp',
   'CROSS-ORIGIN-RESOURCE-POLICY: same-site',
 ]) {
-  testFiles(`${header} on "/*" fails closed`,
+  testFiles(`${header} on "/*" is rejected`,
     { '_headers': originalHeaders.replace(COOP_LINE, `${COOP_LINE}  ${header}\n`) },
     1, `sets ${header.split(':')[0]}`);
 }
 
-// --- S46: / and /api/ are served with an explicit charset. Asserted on the
-// real file first, so a fixture edit cannot make the mutations below vacuous.
+// --- HTML pages are served with an explicit charset.
 const HTML_CONTENT_TYPE = '  Content-Type: text/html; charset=utf-8';
 const API_INDEX_RULE = `\n/api/\n${HTML_CONTENT_TYPE}\n`;
 assert.ok(/\n\/\n(?: {2}.+\n)*? {2}Content-Type: text\/html; charset=utf-8\n/.test(originalHeaders),
@@ -1095,80 +835,58 @@ assert.ok(originalHeaders.includes(API_INDEX_RULE),
 assert.strictEqual(originalHeaders.split(HTML_CONTENT_TYPE).length - 1, 4,
   'fixture assumption broken: _headers sets the HTML Content-Type somewhere other than /, /api/, /blog/ and /blog/2*');
 
-testFiles('dropping the charset Content-Type from the "/" rule fails closed',
+testFiles('dropping the charset Content-Type from the "/" rule is rejected',
   { '_headers': originalHeaders.replace(`  Vary: Accept\n${HTML_CONTENT_TYPE}\n`, '  Vary: Accept\n') },
   1, '"/" rule does not set "Content-Type: text/html; charset=utf-8"');
 
-testFiles('dropping the /api/ rule fails closed',
+testFiles('dropping the /api/ rule is rejected',
   { '_headers': originalHeaders.replace(API_INDEX_RULE, '\n') },
   1, '"/api/" rule does not set "Content-Type: text/html; charset=utf-8"');
 
-// A bare text/html is exactly what Cloudflare already infers, so it must not
-// count as the fix.
-testFiles('a charset-less Content-Type on /api/ fails closed',
+// Cloudflare already sends a bare text/html, so this changes nothing.
+testFiles('a charset-less Content-Type on /api/ is rejected',
   { '_headers': originalHeaders.replace(API_INDEX_RULE, '\n/api/\n  Content-Type: text/html\n') },
   1, '"/api/" rule does not set "Content-Type: text/html; charset=utf-8"');
 
-// The glob is not the exact path: /api/* reaches every JSON file under it, and
-// an HTML type there would mislabel them all.
-testFiles('the charset Content-Type on /api/* instead of /api/ fails closed',
+// /api/* also matches the JSON files, which are not HTML.
+testFiles('the charset Content-Type on /api/* instead of /api/ is rejected',
   { '_headers': originalHeaders.replace(API_INDEX_RULE, '\n')
     .replace('/api/*\n  Cache-Control: public, max-age=3600', `/api/*\n  Cache-Control: public, max-age=3600\n${HTML_CONTENT_TYPE}`) },
   1, '"/api/" rule does not set "Content-Type: text/html; charset=utf-8"');
 
-// --- S2: and the half Vary cannot cover. Cloudflare's cache keys on the URL
-// and Accept-Encoding only — it ignores Vary for every other request header —
-// so with two representations on one URL the sole thing keeping markdown out of
-// browsers' hands is that / is never stored (Workers Assets serves it
-// max-age=0, must-revalidate). This repo has already shipped a TTL for other
-// paths twice, so the edit below is the likely one; nothing else in the build
-// would notice it.
+// --- / must not have a TTL. Cloudflare's cache ignores Vary, so a stored copy could give a
+// browser the markdown.
 const HOMEPAGE_RULE = '\n/\n  Link: </static/css/home.css>; rel=preload; as=style';
 assert.ok(originalHeaders.includes(HOMEPAGE_RULE),
   'fixture assumption broken: the _headers "/" rule no longer starts with the home.css preload');
 
-testFiles('a positive max-age on the "/" rule fails closed',
+testFiles('a positive max-age on the "/" rule is rejected',
   { '_headers': originalHeaders.replace(HOMEPAGE_RULE, '\n/\n  Cache-Control: public, max-age=3600\n  Link: </static/css/home.css>; rel=preload; as=style') },
   1, "Cloudflare's cache ignores Vary");
 
-// s-maxage is the shared-cache TTL specifically — the one an edge reads — so it
-// must not be a way around a check written in terms of max-age.
-testFiles('a positive s-maxage on the "/" rule fails closed',
+testFiles('a positive s-maxage on the "/" rule is rejected',
   { '_headers': originalHeaders.replace(HOMEPAGE_RULE, '\n/\n  Cache-Control: public, s-maxage=60\n  Link: </static/css/home.css>; rel=preload; as=style') },
   1, "Cloudflare's cache ignores Vary");
 
-// The rule that carries the TTL need not be "/" itself: /* matches / too, and
-// that is how a site-wide TTL would arrive. Every other Cache-Control is
-// stripped from the fixture so this cannot pass on the overlap check instead.
-testFiles('a positive max-age on a glob that also matches "/" fails closed',
+// /* matches / too. The other Cache-Control lines are removed, so that only this check fails.
+testFiles('a positive max-age on a glob that also matches "/" is rejected',
   { '_headers': `${originalHeaders.split('\n').filter((line) => !line.trim().startsWith('Cache-Control:')).join('\n')}`
       .replace('/*\n  X-Content-Type-Options: nosniff', '/*\n  Cache-Control: public, max-age=3600\n  X-Content-Type-Options: nosniff') },
   1, "Cloudflare's cache ignores Vary");
 
-// B4: delta-seconds is 1*DIGIT, so a fractional max-age is not a legal TTL —
-// but an edge that reads the leading digits stores / for a minute all the same,
-// and the check must not depend on which kind of cache is in front of the site.
-// `+600` and `6e2` are the same argument, which is why the check asks whether
-// the value is zero rather than listing the spellings of not-zero.
+// The grammar allows only digits, but some caches read these as a number.
 for (const ttl of ['60.0', '+600', '6e2', '0x10']) {
-  testFiles(`a max-age of "${ttl}" on the "/" rule fails closed`,
+  testFiles(`a max-age of "${ttl}" on the "/" rule is rejected`,
     { '_headers': originalHeaders.replace(HOMEPAGE_RULE, `\n/\n  Cache-Control: public, max-age=${ttl}\n  Link: </static/css/home.css>; rel=preload; as=style`) },
     1, "Cloudflare's cache ignores Vary");
 }
 
-// Zero is not a TTL: pinning the Workers Assets default on / states what
-// already happens and must keep passing, or the check would forbid the very
-// fix it is asking for.
 testFiles('pinning max-age=0, must-revalidate on "/" passes',
   { '_headers': originalHeaders.replace(HOMEPAGE_RULE, '\n/\n  Cache-Control: public, max-age=0, must-revalidate\n  Link: </static/css/home.css>; rel=preload; as=style') },
   0);
 
-// S7: the same TTL, spelled the other ways. Cloudflare reads CDN-Cache-Control
-// for its own cache and Cloudflare-CDN-Cache-Control ahead of everything, and
-// neither reaches the browser — so a check written against Cache-Control alone
-// misses them, and misses them invisibly. stale-while-revalidate and
-// stale-if-error reopen the same window after max-age has run out, and a quoted
-// value is legal syntax that must not hide the number behind it.
+// Other ways to let a cache keep a copy. Cloudflare reads its own two headers first, and the
+// stale-* directives apply after max-age runs out.
 const HOMEPAGE_TTL_FORMS = [
   ['CDN-Cache-Control', 'CDN-Cache-Control: public, max-age=600'],
   ['Cloudflare-CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control: public, max-age=600'],
@@ -1178,14 +896,12 @@ const HOMEPAGE_TTL_FORMS = [
   ['a far-future Expires', 'Expires: Thu, 31 Dec 2099 23:59:59 GMT'],
 ];
 for (const [what, header] of HOMEPAGE_TTL_FORMS) {
-  testFiles(`${what} on the "/" rule fails closed`,
+  testFiles(`${what} on the "/" rule is rejected`,
     { '_headers': originalHeaders.replace(HOMEPAGE_RULE, `\n/\n  ${header}\n  Link: </static/css/home.css>; rel=preload; as=style`) },
     1, "Cloudflare's cache ignores Vary");
 }
 
-// And the other side of each: saying "do not store this" in any of those
-// spellings is the property the invariant wants, not a violation of it.
-// `Expires: 0` is the conventional "already stale", not a TTL.
+// None of these lets a cache reuse the page. `Expires: 0` means already expired.
 const HOMEPAGE_NO_TTL_FORMS = [
   'CDN-Cache-Control: no-store',
   'Cloudflare-CDN-Cache-Control: public, max-age=0, must-revalidate',
@@ -1199,47 +915,32 @@ for (const header of HOMEPAGE_NO_TTL_FORMS) {
     0);
 }
 
-// The TTLs the rest of the site relies on are untouched by this: none of those
-// paths is negotiated, and this must not turn into a no-caching-anywhere rule.
+// Those paths have one version each, so a TTL is fine.
 testFiles('the unmodified TTLs on /static/* and /api/* still pass',
   { '_headers': originalHeaders }, 0);
 
-// --- T5a drift guards: the twin is hand-written, so CI is the only thing that
-// can hold it to the files it restates. Each mutation below leaves a green
-// browser experience and a green build while an agent reading /index.md is
-// served something the site no longer says.
-// The sentence exists twice — once as the meta description, once as the twin's
-// summary — and nothing renders both, so only a comparison catches a one-sided
-// edit. Both sides are tested: either file can be the one that moves.
+// --- index.md is written by hand, so it must match the files it repeats.
 assert.ok(SUMMARY_BLOCKQUOTE.join('\n').includes('mobile and cloud products'),
   'fixture assumption broken: the summary blockquote no longer says "mobile and cloud products"');
-testFiles('editing the twin summary away from the meta description fails closed',
+testFiles('editing the twin summary away from the meta description is rejected',
   { 'index.md': originalIndexMd.replace('mobile and cloud products', 'mobile products') },
   1, "summary blockquote is not index.html's meta description");
 
-testFiles('editing the meta description away from the twin summary fails closed',
-  { 'index.html': originalIndexHtml.replace(META_DESCRIPTION, 'Jared Burrows — software engineer.') },
+testFiles('editing the meta description away from the twin summary is rejected',
+  { 'index.html': originalIndexHtml.replace(META_DESCRIPTION, 'Jared Burrows, software engineer.') },
   1, "summary blockquote is not index.html's meta description");
 
-// Markdown soft-wraps: a newline inside a blockquote renders as a space, so
-// re-wrapping the summary changes no rendered byte and must keep passing.
-// Without this the invariant would be a line-length rule wearing a
-// content-check hat.
+// Markdown renders a line break in a blockquote as a space.
 testFiles('re-wrapping the twin summary onto one line passes',
   { 'index.md': originalIndexMd.replace(SUMMARY_BLOCKQUOTE.join('\n'), `> ${META_DESCRIPTION}`) },
   0);
 
-// Un-quoting the summary is the B3 regression coming back: as a plain paragraph
-// it reads as prose the twin owns, which is what invites a second paragraph
-// restating it — the shape this file had when B3 was filed.
-testFiles('a summary that is no longer a blockquote fails closed',
+testFiles('a summary that is no longer a blockquote is rejected',
   { 'index.md': originalIndexMd.replace(SUMMARY_BLOCKQUOTE.join('\n'),
     SUMMARY_BLOCKQUOTE.map((line) => line.replace(/^>[ \t]?/, '')).join('\n')) },
   1, 'has no summary blockquote under its H1');
 
-// The reverse drift the forward check could never see: a talk is retired from
-// talks.js and api/talks.json, and the twin keeps publishing it to agents.
-testFiles('a talk deleted from talks.js but left in index.md fails closed', (() => {
+testFiles('a talk deleted from talks.js but left in index.md is rejected', (() => {
   const remaining = JSON.parse(originalTalksJson).talks.filter((talk: Talk) => talk.title !== 'Make Your Build Great Again');
   assert.strictEqual(remaining.length, JSON.parse(originalTalksJson).talks.length - 1,
     'fixture assumption broken: talks.js no longer publishes "Make Your Build Great Again"');
@@ -1249,82 +950,54 @@ testFiles('a talk deleted from talks.js but left in index.md fails closed', (() 
   };
 })(), 1, 'lists a talk "Make Your Build Great Again" that static/js/talks.js does not publish');
 
-// Two talks share the title "The Road to Single Dex", so dropping one of them
-// is invisible to a containment test — the other heading still satisfies it.
-// Counting the headings is what makes this fail.
-testFiles('dropping one of the two same-titled talk headings fails closed',
+// Two talks share this title, so the headings are counted.
+testFiles('dropping one of the two same-titled talk headings is rejected',
   { 'index.md': originalIndexMd.replace('### The Road to Single Dex\n\nGDG SF Meetup', 'GDG SF Meetup') },
   1, 'lists the talk "The Road to Single Dex" 1 time(s) but static/js/talks.js publishes it 2 time(s)');
 
-// Only `### ` headings inside `## Talks` count as listing a talk: a title that
-// survives in prose elsewhere reads like coverage and is not.
-testFiles('a talk title kept only in prose outside the Talks section fails closed',
+testFiles('a talk title kept only in prose outside the Talks section is rejected',
   { 'index.md': `${originalIndexMd.replace('### Make Your Build Great Again\n\n', '')}\nSee also Make Your Build Great Again.\n` },
   1, 'does not list the talk "Make Your Build Great Again"');
 
-// --- /llms.txt, the link index (llmstxt.org). It is pure references: nothing
-// renders it, no page links to it, and every other check in the validator stops
-// at the files it restates, so a link that rots here is invisible until an agent
-// follows it. The H1 case is also the whole of what an external "llms.txt
-// follows recommendations" audit inspects.
+// --- /llms.txt, the link index (llmstxt.org).
 assert.ok(/^# /.test(originalLlmsTxt),
   'fixture assumption broken: llms.txt no longer starts with an ATX H1');
 
-testFiles('a missing llms.txt fails closed', { 'llms.txt': null }, 1, 'llms.txt is missing');
+testFiles('a missing llms.txt is rejected', { 'llms.txt': null }, 1, 'llms.txt is missing');
 
-// Front matter ahead of the title is the generator creeping in, and it costs
-// the file the one element the format requires.
-testFiles('llms.txt with front matter ahead of the H1 fails closed',
+testFiles('llms.txt with front matter ahead of the H1 is rejected',
   { 'llms.txt': `---\ntitle: Jared Burrows\n---\n\n${originalLlmsTxt}` },
   1, 'does not start with an ATX H1');
 
-testFiles('llms.txt whose title is an H2 fails closed',
+testFiles('llms.txt whose title is an H2 is rejected',
   { 'llms.txt': originalLlmsTxt.replace(/^#[ \t]+/, '## ') },
   1, 'does not start with an ATX H1');
 
-// The summary is written three times now — index.html, index.md, llms.txt — so
-// the drift guard covers the third copy on its own. Only llms.txt is edited
-// here; rewriting both sides is what `withDescription` is for.
-testFiles('llms.txt losing its summary blockquote fails closed',
+testFiles('llms.txt losing its summary blockquote is rejected',
   { 'llms.txt': originalLlmsTxt.replace(`${SUMMARY_BLOCKQUOTE.join('\n')}\n\n`, '') },
   1, 'has no summary blockquote under its H1');
 
-testFiles('llms.txt summary drifting from the meta description fails closed',
+testFiles('llms.txt summary drifting from the meta description is rejected',
   { 'llms.txt': originalLlmsTxt.replace(SUMMARY_BLOCKQUOTE.join('\n'),
     () => '> Android engineer. Speaker. Maintainer.') },
   1, 'is not index.html\'s meta description verbatim');
 
-// The reference check, which is the reason this file is validated at all: the
-// index names /api/openapi.json, /auth.md and the ARD manifest by absolute URL,
-// and a rename anywhere in the tree leaves a link here pointing at a 404.
-testFiles('an absolute llms.txt link to a file that does not exist fails closed',
+testFiles('an absolute llms.txt link to a file that does not exist is rejected',
   { 'llms.txt': originalLlmsTxt.replace('/api/openapi.json', '/api/openapi-v2.json') },
   1, 'references missing file');
 
-// Root-relative is same-origin by construction, so it is checked without going
-// through the host parse — a link written the way index.md writes its links
-// must not slip past because it carries no authority.
-testFiles('a root-relative llms.txt link to a file that does not exist fails closed',
+testFiles('a root-relative llms.txt link to a file that does not exist is rejected',
   { 'llms.txt': `${originalLlmsTxt}\n- [Ghost](/api/ghost.json): not a file this site serves.\n` },
   1, 'references missing file');
 
-// The other half of the same rule: off-origin links are nobody's to resolve
-// here. A subdomain is another host, and looks enough like this one that the
-// check has to parse it (S18).
 testFiles('an off-origin llms.txt link to a path this tree has no file for passes',
   { 'llms.txt': `${originalLlmsTxt}\n- [Elsewhere](https://other.jaredsburrows.com/nothing-here): another host.\n` }, 0);
 
-// A URL inside a fenced block is documentation of a URL, not a reference to
-// one — the same rule auth.md's heading check follows.
 testFiles('an llms.txt link inside a fenced block is not a reference', {
   'llms.txt': `${originalLlmsTxt}\n\`\`\`\n- [Example](/api/example.json): how an entry looks.\n\`\`\`\n`,
 }, 0);
 
-// --- MCP server card invariants. The card is three copies of one document
-// advertising a server in another file, reached through a manifest entry in a
-// fourth. Nothing at runtime notices when any of those stop agreeing: an agent
-// reading a stale card connects to the wrong endpoint, or calls a tool that no
-// longer exists. Every case below mutates one file and expects a non-zero exit.
+// --- MCP server card.
 const CARD_PATHS = [
   'mcp/server-card',
   '.well-known/mcp/server-card.json',
@@ -1334,10 +1007,7 @@ const originalCard = fs.readFileSync(path.join(repoRoot, 'mcp/server-card'), 'ut
 const originalMcpSource = fs.readFileSync(path.join(repoRoot, 'src/mcp.mts'), 'utf8');
 const originalRedirects = fs.readFileSync(path.join(repoRoot, '_redirects'), 'utf8');
 
-/**
- * The same mutated card written to all three paths, so byte equality still holds.
- * @param transform
- */
+/** The card with one change, written to all three paths so that they still match. */
 const allCards = (transform: (card: any) => void): Record<string, string> => {
   const card = JSON.parse(originalCard);
   transform(card);
@@ -1416,12 +1086,7 @@ testFiles('a manifest entry with the wrong media type fails the build',
   1, 'application/mcp-server-card+json');
 
 
-// --- Agent Skills discovery index. The index holds a SHA-256 of the SKILL.md
-// it lists, and a conforming client rejects a skill whose bytes do not match —
-// so the realistic regression is not a broken index but a perfectly valid one
-// sitting beside a file somebody has since reworded. Nothing renders either
-// file and both stay well-formed, which is why the first case below is the one
-// this whole block exists for.
+// --- Agent Skills index. It has the SHA-256 of the SKILL.md it lists.
 const crypto: typeof import('crypto') = require('crypto');
 const SKILLS_INDEX = '.well-known/agent-skills/index.json';
 const originalSkillsIndex = fs.readFileSync(path.join(repoRoot, SKILLS_INDEX), 'utf8');
@@ -1436,16 +1101,13 @@ for (const expected of ['https://jaredsburrows.com/mcp\n', '`get_talk`', 'https:
     `fixture assumption broken: ${SKILL_MD} no longer contains ${JSON.stringify(expected)}`);
 }
 
-/** The index, with `mutate` applied to its parsed form. */
 const withSkillsIndex = (mutate: (index: any) => void): Record<string, string> => {
   const index = JSON.parse(originalSkillsIndex);
   mutate(index);
   return { [SKILLS_INDEX]: `${JSON.stringify(index, null, 2)}\n` };
 };
 
-// An edited SKILL.md with the index digest brought along. Every check that
-// runs after the digest comparison needs this, or it fails on the digest
-// instead of on the invariant it meant to test.
+// A changed SKILL.md with its new digest, so that only the check under test fails.
 const withSkillMd = (text: string): Record<string, string> => ({
   [SKILL_MD]: text,
   ...withSkillsIndex((index) => { index.skills[0].digest = sha256(text); }),
@@ -1461,7 +1123,7 @@ testFiles('a SKILL.md edited without updating the index digest fails, and names 
 testFiles('the same edit with the digest updated passes',
   withSkillMd(REWORDED_SKILL), 0);
 
-testFiles('a digest in upper-case hex fails closed',
+testFiles('a digest in upper-case hex is rejected',
   withSkillsIndex((index) => { index.skills[0].digest = index.skills[0].digest.toUpperCase().replace('SHA256', 'sha256'); }),
   1, 'hashes to');
 
@@ -1487,19 +1149,19 @@ testFiles('an index listing no skills fails the build',
 
 testFiles('a skill name outside the naming rule fails the build',
   withSkillsIndex((index) => { index.skills[0].name = 'Jared_Burrows-Talks'; }),
-  1, 'a skill name is 1-64 characters');
+  1, 'A skill name is 1-64 characters');
 
 testFiles('a skill name with a doubled hyphen fails the build',
   withSkillsIndex((index) => { index.skills[0].name = 'jaredsburrows--talks'; }),
-  1, 'a skill name is 1-64 characters');
+  1, 'A skill name is 1-64 characters');
 
 testFiles('the same skill listed twice fails the build',
   withSkillsIndex((index) => { index.skills.push({ ...index.skills[0] }); }),
   1, 'repeats the name');
 
-testFiles('an archive entry fails closed, because nothing here can read inside one',
+testFiles('an archive entry is rejected, because nothing here can read inside one',
   withSkillsIndex((index) => { index.skills[0].type = 'archive'; }),
-  1, 'only "skill-md" is checked here');
+  1, 'Only "skill-md" is checked here');
 
 testFiles('a description past the 1024-character limit fails the build',
   withSkillsIndex((index) => { index.skills[0].description = 'x'.repeat(1025); }),
@@ -1509,27 +1171,24 @@ testFiles('a skill entry with no url fails the build',
   withSkillsIndex((index) => { delete index.skills[0].url; }),
   1, 'has no url');
 
-testFiles('a skill hosted on another origin fails closed, because its digest cannot be checked',
+testFiles('a skill hosted on another origin is rejected, because its digest cannot be checked',
   withSkillsIndex((index) => { index.skills[0].url = `https://cdn.example.com${SKILL_URL}`; }),
-  1, 'the digest can only be checked against a file in this tree');
+  1, 'The digest can only be checked against a file in this tree');
 
 testFiles('a skill url naming a file that does not exist fails the build',
   withSkillsIndex((index) => { index.skills[0].url = '/.well-known/agent-skills/renamed/SKILL.md'; }),
   1, 'references missing file /.well-known/agent-skills/renamed/SKILL.md');
 
-// Resolved through the URL parser first, as a client resolves it: the dot
-// segments collapse and what is left is a path this tree does not have.
-testFiles('a skill url that walks out of the site with .. fails closed',
+// The URL parser removes the `..`, so this is reported as a missing file.
+testFiles('a skill url that walks out of the site with .. is rejected',
   withSkillsIndex((index) => { index.skills[0].url = TRAVERSAL; }),
   1, `references missing file ${ESCAPE_TARGET}`);
 
-testFiles('a skill url with a percent-encoded traversal fails closed',
+testFiles('a skill url with a percent-encoded traversal is rejected',
   withSkillsIndex((index) => { index.skills[0].url = ENCODED_TRAVERSAL; }),
   1, 'escapes the site root');
 
-// RFC 3986 resolution against the index URL, which is what the RFC specifies:
-// a relative url names the same file, so it has to pass rather than be read as
-// a path from the site root.
+// A relative url resolves against the index's own URL (RFC 3986).
 testFiles('a url relative to the index resolves to the same file and passes',
   withSkillsIndex((index) => { index.skills[0].url = SKILL_URL.replace('/.well-known/agent-skills/', ''); }),
   0);
@@ -1546,8 +1205,6 @@ testFiles('a SKILL.md with no frontmatter fails the build',
   withSkillMd(originalSkillMd.replace(/^---\n[\s\S]*?\n---\n/, '')),
   1, 'does not open with a YAML frontmatter block');
 
-// URLs in fenced blocks count here, unlike in llms.txt: they are the requests
-// the agent goes on to make.
 testFiles('a skill pointing at a file this site no longer serves fails the build',
   withSkillMd(originalSkillMd.replace('https://jaredsburrows.com/api/openapi.json', 'https://jaredsburrows.com/api/openapi-v2.json')),
   1, 'references missing file /api/openapi-v2.json');
@@ -1569,11 +1226,8 @@ testFiles('a protocol revision the skill does not name fails the build',
   1, 'without naming `2099-01-01`');
 
 
-// --- OAuth metadata. Published on the condition that every claim in it is
-// true of this tree, so each case below makes exactly one claim false and
-// expects the build to stop. The first group is the one that matters most: the
-// documents say this origin supports nothing, and the tempting edit is to make
-// them look complete.
+// --- OAuth metadata. The documents say that this origin supports nothing, and each test makes
+// one of those statements false.
 const OAUTH_RESOURCE = '.well-known/oauth-protected-resource';
 const OAUTH_SERVER = '.well-known/oauth-authorization-server';
 const JWKS = 'oauth/jwks.json';
@@ -1585,7 +1239,7 @@ for (const route of ['"/oauth/authorize"', '"/oauth/token"']) {
   assert.ok(originalWrangler.includes(route), `fixture assumption broken: wrangler.jsonc no longer routes ${route}`);
 }
 
-/** One metadata document, with `mutate` applied to its parsed form. */
+/** One metadata document with one change. */
 const withOauth = (name: string, original: string, mutate: (document: any) => void): Record<string, string> => {
   const document = JSON.parse(original);
   mutate(document);
@@ -1602,8 +1256,7 @@ testFiles('advertising a response type nothing implements fails the build',
   withServer((server) => { server.response_types_supported = ['code']; }),
   1, 'lists response_types_supported ["code"]');
 
-// Leaving the member out is not the same as an empty list: RFC 8414 reads a
-// missing grant_types_supported as authorization_code plus implicit.
+// RFC 8414 reads a missing list as authorization_code and implicit.
 testFiles('leaving grant_types_supported out, which a client reads as the default grants, fails the build',
   withServer((server) => { delete server.grant_types_supported; }),
   1, 'must state grant_types_supported as an explicit empty array');
@@ -1641,7 +1294,7 @@ testFiles('a resource identifier that is not this origin fails the build',
   withResource((resource) => { resource.resource = 'https://api.jaredsburrows.com'; }),
   1, 'tells a client to discard metadata whose resource is not the one it asked about');
 
-// A trailing slash is a different identifier: both RFCs compare the strings.
+// A trailing slash makes a different identifier: both RFCs compare the strings.
 testFiles('an issuer with a trailing slash fails the build',
   { ...withServer((server) => { server.issuer = 'https://jaredsburrows.com/'; }),
     ...withResource((resource) => { resource.authorization_servers = ['https://jaredsburrows.com/']; }) },
@@ -1676,7 +1329,6 @@ testFiles('an endpoint renamed in the Worker alone fails the build',
   { 'src/oauth.mts': originalOauthSource.replace("'/oauth/authorize'", "'/oauth2/authorize'") },
   1, 'names authorization_endpoint /oauth/authorize, but src/oauth.mts does not handle that path');
 
-// The check covers endpoints the document does not name today.
 testFiles('a registration endpoint added to the metadata with nothing behind it fails the build',
   withServer((server) => { server.registration_endpoint = 'https://jaredsburrows.com/oauth/register'; }),
   1, 'names registration_endpoint /oauth/register');
@@ -1702,8 +1354,7 @@ for (const name of [OAUTH_RESOURCE, OAUTH_SERVER]) {
 }
 
 
-// --- A2A Agent Card. Every claim it makes about /a2a is a constant in
-// src/a2a.mts, and the route has to reach the Worker.
+// --- A2A Agent Card.
 const AGENT_CARD = '.well-known/agent-card.json';
 const originalAgentCard = fs.readFileSync(path.join(repoRoot, AGENT_CARD), 'utf8');
 const originalA2aSource = fs.readFileSync(path.join(repoRoot, 'src/a2a.mts'), 'utf8');
@@ -1758,11 +1409,11 @@ testFiles('a card version that drifts from AGENT_VERSION fails the build',
 
 testFiles('a skill the router does not know fails the build',
   withCard((card) => { card.skills.push({ id: 'search-talks', name: 'Search', description: 'x', tags: ['x'] }); }),
-  1, 'the card and the router disagree');
+  1, 'The card and the router disagree');
 
 testFiles('a skill renamed in src/a2a.mts alone fails the build',
   { 'src/a2a.mts': originalA2aSource.replace("'get-talk'] as const", "'talk'] as const") },
-  1, 'the card and the router disagree');
+  1, 'The card and the router disagree');
 
 testFiles('a skill with no tags fails the build',
   withCard((card) => { delete card.skills[0].tags; }),
@@ -1776,10 +1427,8 @@ testFiles('a card icon this site does not serve fails the build',
   withCard((card) => { card.iconUrl = 'https://jaredsburrows.com/static/image/agent.png'; }),
   1, 'references missing file https://jaredsburrows.com/static/image/agent.png');
 
-// --- Canonical URLs: every page in sitemap.xml names itself, once, in both
-// <link rel="canonical"> and og:url. /api/ shipped with neither, so a copy of
-// it reached at /api/index.html or with a query string had nothing telling a
-// crawler which URL the page is.
+// --- Canonical URLs: every page in sitemap.xml names itself once, in the canonical and in
+// og:url.
 const originalApiHtml = fs.readFileSync(path.join(repoRoot, 'api/index.html'), 'utf8');
 const originalSitemap = fs.readFileSync(path.join(repoRoot, 'sitemap.xml'), 'utf8');
 const API_CANONICAL = '<link rel="canonical" href="https://jaredsburrows.com/api/">';
@@ -1802,7 +1451,6 @@ testFiles('a second canonical fails the build',
   { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `${API_CANONICAL}\n    ${API_CANONICAL}`) },
   1, 'api/index.html has 2 <link rel="canonical"> elements');
 
-// A commented-out tag is documentation, not markup: no crawler reads it.
 testFiles('a canonical that exists only inside an HTML comment does not count',
   { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `<!-- ${API_CANONICAL} -->`) },
   1, 'api/index.html has 0 <link rel="canonical"> elements');
@@ -1823,8 +1471,7 @@ testFiles('a sitemap entry with no canonical page behind it fails the build',
   { 'sitemap.xml': originalSitemap.replace('<loc>https://jaredsburrows.com/api/</loc>', '<loc>https://jaredsburrows.com/api/</loc><loc>https://jaredsburrows.com/talks/</loc>') },
   1, 'sitemap.xml lists https://jaredsburrows.com/talks/');
 
-// B21: HTML lets an attribute be single-quoted or bare, and a crawler reads
-// all three spellings, so a second tag must not hide behind its quoting.
+// HTML allows single-quoted and bare attribute values too.
 for (const [spelling, canonical, ogUrl] of [
   ['single-quoted', "<link rel='canonical' href='https://jaredsburrows.com/'>", "<meta property='og:url' content='https://jaredsburrows.com/'>"],
   ['unquoted', '<link rel=canonical href=https://jaredsburrows.com/>', '<meta property=og:url content=https://jaredsburrows.com/>'],
@@ -1841,21 +1488,16 @@ testFiles('a lone canonical in single quotes is still the canonical',
   { 'api/index.html': originalApiHtml.replace(API_CANONICAL, "<link rel='canonical' href='https://jaredsburrows.com/api/'>") },
   0);
 
-// The other side of reading bare attributes: text inside a quoted value is not
-// an attribute, whatever it looks like, and a `>` there does not end the tag.
+// Text inside a quoted value is not an attribute, and a `>` there does not end the tag.
 testFiles('an attribute quoted inside another attribute is not counted',
   { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `<meta name="note" content="a > b rel=canonical property=og:url">\n    ${API_CANONICAL}`) },
   0);
 
-// B22: an entry inside an XML comment is not in the sitemap.
 testFiles('a sitemap entry that exists only inside an XML comment does not count',
   { 'sitemap.xml': originalSitemap.replace(/<url>\s*<loc>https:\/\/jaredsburrows\.com\/api\/<\/loc>[\s\S]*?<\/url>/, (entry) => `<!-- ${entry} -->`) },
   1, 'sitemap.xml does not list https://jaredsburrows.com/api/');
 
-// S55: removing one comment can leave the halves of another marker touching, and
-// an unterminated comment hides the rest of the page. Neither can be read with
-// confidence, so each fails on its own account, once per file. Ordinary
-// comments pass: index.html is full of them, and the unmodified tree is clean.
+// Comment markers that a browser might split differently fail the build.
 const COMMENT_MARKERS = 'has nested, overlapping or unterminated comment markers';
 for (const [why, overrides, file] of [
   ['overlapping markers in a page',
@@ -1875,8 +1517,8 @@ testFiles('several comments on one line, one quoting an opening marker, still pa
   { 'api/index.html': originalApiHtml.replace(API_CANONICAL, `<!-- a --><!-- b <!-- c -->${API_CANONICAL}<!---->`) },
   0);
 
-// B23: 404.html is served for any missing path, so a relative reference that
-// resolves at /gone is broken at /a/b/gone.
+// 404.html is served at any depth, so a relative reference that works at /gone breaks at
+// /a/b.
 const originalNotFoundHtml = fs.readFileSync(path.join(repoRoot, '404.html'), 'utf8');
 for (const [spelling, attribute] of [
   ['double-quoted', 'href="static/css/home.css"'],
@@ -1892,8 +1534,7 @@ testFiles('absolute, fragment and root-relative references on the 404 page pass'
   { '404.html': originalNotFoundHtml.replace('<a href="/">', '<a href="https://jaredsburrows.com/api/">API</a> <a href="#top">top</a> <a href="/">') },
   0);
 
-// --- /api/ is a page like the other two, so its references are checked like
-// theirs. Relative ones resolve against /api/, not the site root.
+// --- References on /api/ are checked too, and relative ones resolve against /api/.
 testFiles('the /api/ page referencing a missing stylesheet fails the build',
   { 'api/index.html': originalApiHtml.replace('href="/static/css/home.css"', 'href="/static/css/api.css"') },
   1, 'api/index.html references missing file /static/css/api.css');
@@ -1906,19 +1547,13 @@ testFiles('a relative reference on /api/ that only exists at the site root fails
   { 'api/index.html': originalApiHtml.replace('href="/api/openapi.json"', 'href="robots.txt"') },
   1, 'api/index.html references missing file robots.txt');
 
-// --- Talks in the markup: index.html carries the talks as HTML, hand-written
-// like the rest of the page, and validate-site.ts renders static/js/talks.js
-// the one canonical way and requires those bytes. Until this check existed the
-// list was built in the browser, so a reader without JavaScript — and every
-// crawler that runs none — was served a page saying the list was empty.
+// --- Talks in the markup. index.html must contain exactly what talks.js renders to.
 const TALKS_DRIFT = 'index.html: the talks list is not what static/js/talks.js renders to';
-// One talk's markup: the element opens and closes at the same indentation, and
-// everything inside it is indented further.
+// One talk's markup, found by its indentation.
 const talkBlocks = originalIndexHtml.match(/\n {10}<div class="talk"[\s\S]*?\n {10}<\/div>/g) ?? [];
 assert.ok(talkBlocks.length >= 2, 'fixture assumption broken: index.html no longer has at least two talk rows, ten spaces deep');
 const [newestTalkBlock, nextTalkBlock] = talkBlocks as [string, string];
-// The same edit to the source, its published JSON copy and the markdown twin,
-// so the only file left stale is index.html.
+// The same edit everywhere but in index.html, so that only index.html is out of date.
 const withTalkData = (from: string, to: string): Record<string, string> => {
   for (const [name, text] of [['static/js/talks.js', originalTalksJs], ['api/talks.json', originalTalksJson]]) {
     assert.ok(text.includes(from), `fixture assumption broken: ${name} no longer contains ${JSON.stringify(from)}`);
@@ -1934,8 +1569,6 @@ testFiles('a talk row edited in index.html alone fails the build',
   { 'index.html': originalIndexHtml.replace('<span class="vn">GDG SF Meetup</span>', '<span class="vn">GDG San Francisco</span>') },
   1, TALKS_DRIFT);
 
-// The failure is also the fix: it prints the block to paste, so the row for the
-// edited talk has to be in it.
 testFiles('a talk edited in talks.js alone fails the build and prints the markup to paste',
   withTalkData('GDG SF Meetup', 'GDG San Francisco'),
   1, [TALKS_DRIFT, '<span class="vn">GDG San Francisco</span>']);
@@ -1944,14 +1577,12 @@ testFiles('a talk missing from index.html fails the build',
   { 'index.html': originalIndexHtml.replace(newestTalkBlock, '') },
   1, [TALKS_DRIFT, `has ${talkBlocks.length - 1} elements with class="talk"`]);
 
-// Newest first is part of what the page publishes, and home.js no longer sorts.
+// home.js does not sort the rows.
 testFiles('talk rows out of order fail the build',
   { 'index.html': originalIndexHtml.replace(newestTalkBlock + nextTalkBlock, () => nextTalkBlock + newestTalkBlock) },
   1, TALKS_DRIFT);
 
-// B27: the source may list the talks in any order — talks.ts says so — and the
-// markup is newest first regardless. Both files are reversed and the page is
-// left alone, so it still passes only if the renderer sorts.
+// talks.js may list the talks in any order, and the page is newest first.
 const oldestFirst = [...JSON.parse(originalTalksJson).talks].reverse();
 testFiles('talks listed oldest first in the data still match the newest-first markup',
   {
@@ -1960,21 +1591,17 @@ testFiles('talks listed oldest first in the data still match the newest-first ma
   },
   0);
 
-// A stray row outside the list never becomes a control — home.js looks only
-// inside #talks-list — but it is still a talk nobody published. The class list
-// is read as a list, in every quoting HTML allows (S52).
 for (const row of ['<div class="talk"></div>', '<div class="talk extra"></div>', "<div class='extra talk'></div>", '<div class=talk></div>']) {
   testFiles(`a talk row outside the rendered list fails the build: ${row}`,
     { 'index.html': originalIndexHtml.replace('<footer>', () => `${row}\n      <footer>`) },
     1, `has ${talkBlocks.length + 1} elements with class="talk"`);
 }
 
-// B28: a row quoted in a comment is documentation, not a talk.
 testFiles('a talk row inside an HTML comment is not counted',
   { 'index.html': originalIndexHtml.replace('<footer>', () => '<!-- <div class="talk"></div> -->\n      <footer>') },
   0);
 
-// --- Every page has the touch icon, and the 404 page names the site's owner.
+// --- The touch icon, and the link home on the 404 page.
 for (const [page, html, line] of [
   ['index.html', originalIndexHtml, '<link rel="apple-touch-icon" href="apple-touch-icon.png">'],
   ['404.html', originalNotFoundHtml, '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'],
@@ -1986,9 +1613,7 @@ for (const [page, html, line] of [
   testFiles(`${page} with ${line} in a comment fails the build`, { [page]: html.replace(line, `<!-- ${line} -->`) }, 1, `${page} does not contain ${line}`);
 }
 
-// S52: the canonical block kept in a comment must not vouch for a live list
-// that says something else. The row count is right here, so only the
-// comparison can catch it.
+// The number of rows is right here, so only the comparison can fail.
 const talksListBlock = originalIndexHtml.match(/ {8}<div id="talks-list">[\s\S]*?\n {8}<\/div>/)?.[0] ?? '';
 assert.ok(talksListBlock.includes('data-youtube="rvwAlbtbtmM"'), 'fixture assumption broken: index.html has no #talks-list element eight spaces deep');
 testFiles('the rendered list inside a comment does not vouch for an edited live one',
@@ -1996,8 +1621,6 @@ testFiles('the rendered list inside a comment does not vouch for an edited live 
     `<!--\n${talksListBlock}\n-->\n${talksListBlock.replace('data-youtube="rvwAlbtbtmM"', 'data-youtube="xxxxxxxxxxx"')}`) },
   1, TALKS_DRIFT);
 
-// Escaping has one spelling. Both halves: the escaped page passes, and the
-// same text written raw — which a browser would parse as a tag — does not.
 testFiles('talk text is compared in its escaped form',
   { ...withTalkData('Gradle Summit', 'R&D <Summit>'), 'index.html': originalIndexHtml.replaceAll('Gradle Summit', 'R&amp;D &lt;Summit&gt;') },
   0);
@@ -2021,8 +1644,7 @@ testFiles('a talk row without its heading fails the build',
   { 'index.html': originalIndexHtml.replace('<h3>', '').replace('</h3>', '') },
   1, TALKS_DRIFT);
 
-// --- The talks in the other two places that restate them: the slide decks in the
-// JSON-LD and the entries in index.md. Each is stale alone here.
+// --- The talks in the JSON-LD and in index.md.
 const DECK_DRIFT = 'the slide decks in the JSON-LD @graph are not what static/js/talks.js renders to';
 testFiles('an abstract edited in the JSON-LD alone fails the build and prints the nodes to paste',
   { 'index.html': originalIndexHtml.replace('"abstract": "Slow builds', '"abstract": "Fast builds') },
@@ -2031,7 +1653,7 @@ testFiles('a slide deck missing from the JSON-LD fails the build',
   { 'index.html': originalIndexHtml.replace('"@type": "PresentationDigitalDocument"', '"@type": "CreativeWork"') },
   1, DECK_DRIFT);
 
-// The decks' own pages, by id. The player address is only what the page embeds.
+// The decks' public pages. The player address is only for the embed.
 for (const [id, page] of [
   ['0ed2bc571973430abe73af6c1d82e7cf', 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gdg-san-francisco-meetup'],
   ['f87003a516e24a9fb11fcc119e535450', 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gradle-summit-2017'],
@@ -2042,14 +1664,13 @@ for (const [id, page] of [
     { 'index.html': originalIndexHtml.replace(`"url": "${page}"`, `"url": "https://speakerdeck.com/player/${id}"`) },
     1, [DECK_DRIFT, `"url": "${page}"`]);
 }
-// Two decks have one title, so their pages are easy to mix up.
+// Two decks share a title, so their pages are easy to mix up.
 const GDG_PAGE = 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gdg-san-francisco-meetup';
 const SUMMIT_PAGE = 'https://speakerdeck.com/jaredsburrows/the-road-to-single-dex-gradle-summit-2017';
 testFiles('the pages of two decks with one title, swapped, fail the build',
   { 'index.html': originalIndexHtml.replaceAll(GDG_PAGE, 'SWAP').replaceAll(SUMMIT_PAGE, GDG_PAGE).replaceAll('SWAP', SUMMIT_PAGE) },
   1, DECK_DRIFT);
 
-// Two talks given from one deck are one node, in the newest talk's place.
 testFiles('a deck shown at two talks is one node in the JSON-LD', (() => {
   const [gdg, summit] = ['0ed2bc571973430abe73af6c1d82e7cf', 'f87003a516e24a9fb11fcc119e535450'];
   const summitNode = originalIndexHtml.match(/,\n {10}\{\n {12}"@type": "PresentationDigitalDocument",\n {12}"@id": "[^"]*#slides-f87003a5[\s\S]*?\n {10}\}/)?.[0] ?? '';
@@ -2079,9 +1700,7 @@ testFiles('an abstract missing from index.md fails the build',
   { 'index.md': originalIndexMd.split('\n').filter((line) => !line.startsWith('Slow builds')).join('\n') },
   1, 'index.md: the talks are not what static/js/talks.js renders to');
 
-// Every optional field left off at once: the renderers must agree on
-// what to omit, with no "undefined" anywhere. No slides, so no
-// JSON-LD node either (B38).
+// This talk has no slides, so the JSON-LD gets no node for it.
 testFiles('a talk with only its required fields renders in every copy', (() => {
   const talk = { date: '2018-01-01', title: 'Bare Talk', where: 'Nowhere' };
   const talks = [talk, ...JSON.parse(originalTalksJson).talks];
@@ -2099,7 +1718,7 @@ testFiles('a talk with only its required fields renders in every copy', (() => {
   };
 })(), 0);
 
-// --- The entities are one @graph, held together by @id.
+// --- The entities are in one @graph and linked by @id.
 testFiles('an entity moved to a script block of its own fails the build', (() => {
   const site = originalIndexHtml.match(/ {10}\{\n {12}"@type": "WebSite",[\s\S]*?\n {10}\},\n/)?.[0] ?? '';
   assert.ok(site, 'fixture assumption broken: the @graph has no WebSite node ten spaces deep');
@@ -2133,13 +1752,12 @@ testFiles('the rule covers /api/ too',
   { 'api/index.html': originalApiHtml.replace('<a href="/">go', '<a href="/" target="_blank">go') },
   1, ['api/index.html has links that open a new tab', 'api/index.html link to / opens a new tab']);
 
-// --- The open-source list is written three times: rows on the page, lines in
-// index.md and llms.txt.
+// --- The open-source list, in index.html, index.md and llms.txt.
 const PROJECT_LINE = 'Gradle plugin that generates an HTML license report for your project.';
 for (const [name, text] of [['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
   assert.ok(text.includes(PROJECT_LINE), `fixture assumption broken: ${name} no longer describes gradle-license-plugin as ${JSON.stringify(PROJECT_LINE)}`);
   testFiles(`a project reworded in ${name} alone fails the build`,
-    // Not the JSON-LD copy, which comes first in index.html and has its own check.
+    // Skips the JSON-LD copy, which comes first in index.html and has its own check.
     { [name]: text.replace(new RegExp(`(?<!")${PROJECT_LINE}`), 'A Gradle plugin.') },
     1, 'the "## Open source" section is not what index.html lists');
 }
@@ -2151,7 +1769,6 @@ for (const [name, text] of [['index.md', originalIndexMd], ['llms.txt', original
     { [name]: text.replace('- [kmp-template]', '- [old-repo](https://github.com/jaredsburrows/old-repo): Retired.\n- [kmp-template]') },
     1, `${name}: the "## Open source" section`);
 }
-// B34: a row this check cannot read is a row nothing compares.
 const PROJECTS_END = '        </nav>\n      </div>\n      <div class="talks">';
 assert.ok(originalIndexHtml.includes(PROJECTS_END), 'fixture assumption broken: the open-source list no longer ends right before the talks');
 for (const description of ['<span class="d">Uses <code>x</code>.</span>', '<span class="d x">Uses x.</span>']) {
@@ -2159,7 +1776,6 @@ for (const description of ['<span class="d">Uses <code>x</code>.</span>', '<span
     { 'index.html': originalIndexHtml.replace(PROJECTS_END, () => `<a href="https://github.com/jaredsburrows/x"><span class="t">x</span>${description}</a>\n${PROJECTS_END}`) },
     1, '5 links in <div class="projects">, but only 4 can be read');
 }
-// B35: escaped in HTML, plain in the two text files.
 testFiles('an ampersand in a project line is compared unescaped', {
   'index.html': originalIndexHtml.replace(`"${PROJECT_LINE}"`, '"Licenses & <reports>."').replace(PROJECT_LINE, 'Licenses &amp; &lt;reports&gt;.'),
   'index.md': originalIndexMd.replace(PROJECT_LINE, 'Licenses & <reports>.'),
@@ -2169,7 +1785,7 @@ testFiles('a homepage without the open-source section fails the build',
   { 'index.html': originalIndexHtml.replace('<div class="projects">', '<div>') },
   1, 'index.html has no <div class="projects"> with rows in it');
 
-// --- The experience list is written twice: rows on the page, lines in index.md.
+// --- The experience list, in index.html and index.md.
 const JOB_DRIFT = 'index.md: the "## Experience" section is not what index.html lists';
 const JOB_LINE = '- Nike — Android Consultant, 2024. A cross-platform analytics SDK for the Nike and SNKRS apps.';
 const JOBS_END = '        </ul>\n      </div>\n      <div class="projects">';
@@ -2210,10 +1826,10 @@ testFiles('a homepage without the experience section fails the build',
   { 'index.html': originalIndexHtml.replace('<div class="jobs">', '<div>') },
   1, 'index.html has no <div class="jobs"> with rows in it');
 
-// --- The jobs and the projects once more, in the JSON-LD.
+// --- The jobs and the projects in the JSON-LD.
 const JOBS_DRIFT = 'the jobs in the JSON-LD Person are not the ones in <div class="jobs">';
 const PROJECTS_DRIFT = 'the projects in the JSON-LD @graph are not the ones in <div class="projects">';
-/** The page with one edit to its JSON-LD, which is parsed and written back. */
+/** The page with one edit to its JSON-LD. */
 const withGraph = (edit: (graph: any[]) => void, html = originalIndexHtml): string =>
   html.replace(/(<script type="application\/ld\+json">)([\s\S]*?)(<\/script>)/, (_, open, body, close) => {
     const data = JSON.parse(body);
@@ -2221,7 +1837,7 @@ const withGraph = (edit: (graph: any[]) => void, html = originalIndexHtml): stri
     return `${open}${JSON.stringify(data)}${close}`;
   });
 const ofType = (graph: any[], type: string) => graph.find((node) => node['@type'] === type);
-/** One edit to the job rows and to the lines in index.md, which only leaves the JSON-LD behind. */
+/** One edit to a job in the rows and in index.md, so that only the JSON-LD is out of date. */
 const withJob = (rows: [string, string], line: [string, string]) => {
   assert.ok(originalIndexHtml.includes(rows[0]) && originalIndexMd.includes(line[0]), `fixture assumption broken: no job reads ${line[0]}`);
   return { 'index.html': originalIndexHtml.replace(...rows), 'index.md': originalIndexMd.replace(...line) };
@@ -2339,14 +1955,14 @@ testFiles('a page with no blog at all needs none in the JSON-LD',
   { 'index.html': withGraph((graph) => { delete ofType(graph, 'WebSite').hasPart; }, originalIndexHtml.replace(BLOG_ROW, '')) },
   0);
 
-// --- One spelling per profile, and what the llms.txt index has to reach.
+// --- One spelling per profile, and the links llms.txt must have.
 const LINKEDIN = 'https://www.linkedin.com/in/jaredsburrows';
 for (const [name, text] of [['index.html', originalIndexHtml], ['index.md', originalIndexMd], ['llms.txt', originalLlmsTxt]] as const) {
   const respelled = text.replace(LINKEDIN, LINKEDIN.replace('www.', ''));
   assert.notEqual(respelled, text, `fixture assumption broken: ${name} no longer links ${LINKEDIN}`);
   testFiles(`a second spelling of a profile URL in ${name} fails the build`,
     { [name]: respelled },
-    1, 'one profile, one URL');
+    1, 'One profile, one URL');
 }
 testFiles('a trailing slash is a second spelling too',
   { 'index.md': originalIndexMd.replace('https://burrowsapps.com)', 'https://burrowsapps.com/)') },
@@ -2359,7 +1975,7 @@ for (const target of ['https://jaredsburrows.com/api/', 'mailto:jaredsburrows@gm
     1, `llms.txt does not link ${target}`);
 }
 
-// --- What the two markdown documents tell an agent it can use.
+// --- Both markdown documents link to the MCP server and the A2A agent.
 for (const [name, text, prefix] of [['index.md', originalIndexMd, ''], ['llms.txt', originalLlmsTxt, 'https://jaredsburrows.com']] as const) {
   for (const target of ['/mcp/server-card', '/.well-known/agent-card.json']) {
     assert.ok(text.includes(`](${prefix}${target})`), `fixture assumption broken: ${name} no longer links ${prefix}${target}`);
@@ -2369,7 +1985,7 @@ for (const [name, text, prefix] of [['index.md', originalIndexMd, ''], ['llms.tx
   }
 }
 
-// --- twitter:url and twitter:domain say what the canonical says, on both pages.
+// --- twitter:url and twitter:domain match the canonical.
 for (const [page, html, url] of [['index.html', originalIndexHtml, 'https://jaredsburrows.com/'], ['api/index.html', originalApiHtml, 'https://jaredsburrows.com/api/']] as const) {
   for (const [name, value] of [['twitter:url', url], ['twitter:domain', 'jaredsburrows.com']]) {
     const tag = `<meta name="${name}" content="${value}">`;
@@ -2381,8 +1997,7 @@ for (const [page, html, url] of [['index.html', originalIndexHtml, 'https://jare
   }
 }
 
-// --- The markdown twin names the homepage as canonical, in the only place
-// markdown can: the response header.
+// --- index.md names the homepage as canonical, in its response header.
 const TWIN_RULE = '/index.md\n  Link: <https://jaredsburrows.com/>; rel="canonical"\n';
 assert.ok(originalHeaders.includes(`\n${TWIN_RULE}`), 'fixture assumption broken: _headers has no canonical rule for /index.md');
 testFiles('dropping the canonical from /index.md fails the build',
@@ -2392,9 +2007,8 @@ testFiles('a canonical on /index.md that names itself fails the build',
   { '_headers': originalHeaders.replace(TWIN_RULE, TWIN_RULE.replace('.com/>', '.com/index.md>')) },
   1, '_headers "/index.md" rule does not set');
 
-// --- The file behind each canonical URL redirects to it for good. Left to
-// itself the asset router sends /index.html to / with a 307, which tells a
-// crawler to keep the old URL.
+// --- Every other spelling of a canonical URL redirects to it with a 301. The asset router
+// would send a 307, which tells a crawler to keep the old URL.
 for (const rule of ['/index.html / 301', '/index / 301', '/api/index.html /api/ 301', '/api/index /api/ 301', '/api /api/ 301']) {
   assert.ok(originalRedirects.includes(`\n${rule}\n`), `fixture assumption broken: _redirects has no "${rule}" line`);
 }
@@ -2407,7 +2021,7 @@ testFiles('a temporary redirect to a canonical URL fails the build',
   { '_redirects': originalRedirects.replace('/api/index.html /api/ 301', '/api/index.html /api/ 302') },
   1, '_redirects sends /api/index.html to /api/ with 302');
 
-// No status is a 302 to Cloudflare, so leaving it off is the same defect.
+// Cloudflare treats a missing status as 302.
 testFiles('a redirect with no status fails the build',
   { '_redirects': originalRedirects.replace('/api/index.html /api/ 301', '/api/index.html /api/') },
   1, '_redirects sends /api/index.html to /api/ with no status (a 302)');
@@ -2416,13 +2030,11 @@ testFiles('a redirect to a page other than its own canonical URL fails the build
   { '_redirects': originalRedirects.replace('/api/index.html /api/ 301', '/api/index.html / 301') },
   1, '_redirects sends /api/index.html to / with 301');
 
-// The router serves three more spellings of these two pages, each with its own
-// 307: both files without .html, and /api/ without its slash (SEO1, B20).
 for (const [source, target] of [['/index', '/'], ['/api/index', '/api/'], ['/api', '/api/']]) {
   const rule = `\n${source} ${target} 301\n`;
   testFiles(`dropping the ${source} redirect fails the build`,
     { '_redirects': originalRedirects.replace(rule, '\n') },
-    1, `_redirects has no rule for ${source} `);
+    1, `_redirects has no rule for ${source}. `);
   testFiles(`a temporary ${source} redirect fails the build`,
     { '_redirects': originalRedirects.replace(rule, `\n${source} ${target} 302\n`) },
     1, `_redirects sends ${source} to ${target} with 302`);
@@ -2439,7 +2051,7 @@ for (const source of ['/404.html', '/404/']) {
     1, `_redirects must send ${source} to /404 with a 301`);
 }
 
-// --- /api/*: a 405 names the methods that work, and any origin may read.
+// --- /api/*: a 405 names the methods that work, and any origin may read the JSON.
 testFiles('dropping Allow from /api/* fails the build',
   { '_headers': originalHeaders.replace('  Allow: GET, HEAD\n', '') },
   1, '"/api/*" rule does not set "Allow: GET, HEAD"');
@@ -2454,9 +2066,7 @@ testFiles('a new API file without a CORS rule fails the build',
   { 'api/venues.json': '{}' },
   1, '"/api/venues.json" rule does not set');
 
-// --- /404 says 404. The Worker's branch for it only runs if run_worker_first
-// sends the path there; without the route the asset router serves the
-// not-found page under a 200 again, and nothing else goes red.
+// --- /404 returns a 404, which only the Worker can do, so the path must be routed to it.
 const originalWorkerSource = fs.readFileSync(path.join(repoRoot, 'src/worker.mts'), 'utf8');
 assert.ok(originalWrangler.includes(', "/404"]'), 'fixture assumption broken: run_worker_first no longer ends with "/404"');
 assert.ok(originalWorkerSource.includes("const NOT_FOUND_PATH = '/404';"), 'fixture assumption broken: src/worker.mts no longer declares NOT_FOUND_PATH as /404');
@@ -2473,7 +2083,7 @@ testFiles('a Worker that no longer names the not-found path fails the build',
   { 'src/worker.mts': originalWorkerSource.replace("const NOT_FOUND_PATH = '/404';", "const MISSING_PAGE = '/404';") },
   1, 'src/worker.mts does not declare NOT_FOUND_PATH');
 
-// --- The nonce is made in the Worker, so both pages have to reach it.
+// --- The Worker makes the nonce, so both pages must be routed to it.
 for (const pathname of ['/', '/api/']) {
   assert.ok(originalWrangler.includes(`"${pathname}", `), `fixture assumption broken: run_worker_first no longer lists ${pathname}`);
   testFiles(`${pathname} left off run_worker_first fails the build`,
@@ -2481,8 +2091,7 @@ for (const pathname of ['/', '/api/']) {
     1, `run_worker_first does not route ${pathname} to the Worker`);
 }
 
-// --- The description is a search snippet, so it has to fit in one. It used to
-// be the whole 324-character bio, of which a result page shows about half.
+// --- The description must fit in a search result.
 const OG_DESCRIPTION = `<meta property="og:description" content="${META_DESCRIPTION}">`;
 const TWITTER_DESCRIPTION = `<meta name="twitter:description" content="${META_DESCRIPTION}">`;
 for (const tag of [OG_DESCRIPTION, TWITTER_DESCRIPTION]) {
@@ -2497,12 +2106,11 @@ testFiles('a meta description longer than a search result shows fails the build'
 testFiles('a meta description of exactly 160 characters passes',
   withDescription('x'.repeat(160)), 0);
 
-// B29: the boundary from the other side, so the limit is 160 and not "about".
 testFiles('a meta description of 161 characters fails the build',
   withDescription('x'.repeat(161)),
   1, 'index.html meta description is 161 characters');
 
-// SEO3: /api/ is indexed too, and its three copies are held the same way.
+// /api/ is held to the same limit, in its three copies.
 const API_DESCRIPTION = originalApiHtml.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '';
 assert.strictEqual(originalApiHtml.split(`content="${API_DESCRIPTION}"`).length - 1, 3,
   'fixture assumption broken: api/index.html no longer writes its description in exactly three tags');
@@ -2536,10 +2144,8 @@ testFiles('a missing og:description fails the build',
   { 'index.html': originalIndexHtml.replace(OG_DESCRIPTION, '') },
   1, 'index.html has 0 og:description meta elements');
 
-// --- The link-preview image is what its tags say it is. og:image:width and
-// og:image:height are how a scraper lays the preview out before it has fetched
-// the image, and summary_large_image only gets the large layout for an image
-// that is actually wide; nothing checks either against the file itself.
+// --- The link-preview image matches its tags. A scraper trusts the declared size before it
+// fetches the image.
 const CARD_URL = 'https://jaredsburrows.com/static/image/social-card.jpg';
 const PORTRAIT_URL = 'https://jaredsburrows.com/static/image/avatar-460.jpg';
 for (const tag of [
@@ -2569,8 +2175,7 @@ testFiles('a twitter:image that is not the og:image fails the build',
   { 'index.html': originalIndexHtml.replace(`<meta name="twitter:image" content="${CARD_URL}">`, `<meta name="twitter:image" content="${PORTRAIT_URL}">`) },
   1, 'index.html twitter:image is not its og:image');
 
-// The large card is a wide layout. Hand it the square portrait and a platform
-// either crops the face out of it or falls back to the small card.
+// The large card would crop a square image.
 testFiles('summary_large_image over a square image fails the build',
   {
     'index.html': originalIndexHtml
@@ -2580,8 +2185,6 @@ testFiles('summary_large_image over a square image fails the build',
   },
   1, 'index.html asks for summary_large_image, but static/image/avatar-460.jpg is 460×460');
 
-// The same square image is fine under the small card, which is what the page
-// used before it had a wide one.
 testFiles('a square image under the summary card passes',
   {
     'index.html': originalIndexHtml
@@ -2596,8 +2199,7 @@ testFiles('an og:image that is not an image fails the build',
   { 'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com/robots.txt') },
   1, 'robots.txt is not a PNG or JPEG this check can measure');
 
-// B30: the two PNG size fields sit side by side, so a non-square image is the
-// only kind that notices them swapped. The header is all the check reads.
+// Not square, so that swapped width and height would show. Only the header is read.
 const pngHeader = (width: number, height: number): Buffer => {
   const header = Buffer.alloc(33);
   Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(header);
@@ -2619,9 +2221,7 @@ testFiles('a PNG og:image of another size fails the build',
   },
   1, 'static/image/social-card.png is 1200×600');
 
-// S51, B18: whatever the tag names, the image is either measured or reported.
-// The last invariant in the file is broken alongside the directory case, to
-// prove that a bad image no longer takes the checks after it down.
+// The Worker source is broken too, to prove that the last check still runs.
 testFiles('an og:image that names a directory fails the build without stopping it',
   {
     'index.html': originalIndexHtml.replaceAll(CARD_URL, 'https://jaredsburrows.com/api/'),
@@ -2650,8 +2250,7 @@ testFiles('a percent-encoded og:image path with the right size passes',
   { 'index.html': originalIndexHtml.replaceAll(CARD_URL, ENCODED_CARD_URL) },
   0);
 
-// S53: some paths make the file system call itself throw, not answer "no such
-// file". Those are reported too, and the last invariant still runs.
+// These paths make the file system call throw, and not answer "no such file".
 for (const [why, name] of [['a null byte', 'card.jpg%00'], ['an over-long file name', `${'x'.repeat(300)}.jpg`]] as const) {
   const url = `https://jaredsburrows.com/static/image/${name}`;
   testFiles(`an og:image path with ${why} is reported, not thrown`,
@@ -2662,15 +2261,14 @@ for (const [why, name] of [['a null byte', 'card.jpg%00'], ['an over-long file n
     1, [`index.html og:image is ${url}, which could not be read`, 'does not declare NOT_FOUND_PATH']);
 }
 
-// Root reads a file whatever its mode, so there is nothing to observe there.
+// Root can read any file, so this cannot be tested as root.
 if (process.getuid?.() !== 0) {
   testFiles('an og:image that cannot be read is reported, not thrown',
     { [SOCIAL_CARD]: (file) => fs.chmodSync(file, 0) },
     1, `index.html og:image is ${CARD_URL}, which could not be read`);
 }
 
-// --- security.txt expires. One second either side of each limit, on a clock
-// the test sets.
+// --- security.txt expires. One second on each side of every limit, with a fixed clock.
 const SECURITY_TXT = '.well-known/security.txt';
 const EXPIRES = '2030-06-30T12:00:00.000Z';
 const securityTxt = (...expires: string[]) => ['Contact: mailto:security@example.com', ...expires, 'Preferred-Languages: en', ''].join('\n');

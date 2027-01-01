@@ -251,11 +251,9 @@ hs_err_pid*
 ### Cloudflare Wrangler ###
 .wrangler/
 
-### Team Burrows scratch (local planning notes, not part of the site) ###
+### Local tool files ###
 .team/
-
-### Claude Code local agent scratch (worktrees, checkpoints, agent state, not part of the site) ###
 .claude/
 
-### npm (vnu-jar, installed with --no-save by the HTML validator job; not part of the site) ###
+### npm ###
 node_modules/

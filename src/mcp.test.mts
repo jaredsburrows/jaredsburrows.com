@@ -1,6 +1,4 @@
-// Unit tests for src/mcp.mts — the MCP server at POST /mcp. A deploy cannot tell
-// you any of this is right: the endpoint answers only machines, and a protocol
-// mistake looks exactly like a working site. The cases below are the contract.
+// Unit tests for src/mcp.mts.
 //
 // Run: node --test src/mcp.test.mts
 
@@ -11,16 +9,7 @@ import { talkId, loadTalks, TOOLS, callTool, talkSummary, decodeHeaderValue, dis
          PROTOCOL_VERSION, SERVER_NAME, SERVER_VERSION } from './mcp.mts';
 import type { ToolResult, TalkSummary, TalkDetail, Env, RpcError } from './mcp.mts';
 
-/**
- * A protocol payload, as a test reads one.
- *
- * The server types these precisely — `Dispatched`, `ToolResult`, `unknown` off
- * the wire — because it must not assume what it was handed. A test is the other
- * side of that: it knows exactly which message it just sent and what should come
- * back, so every member read is deliberate. This alias holds the one `any` that
- * buys it, in one named place, rather than scattering thirty casts through the
- * assertions and burying what each one is actually checking.
- */
+/** JSON as a test reads it. The one `any` here saves a cast in every assertion. */
 type Payload = Record<string, any>;
 
 const TALKS = [
@@ -64,7 +53,7 @@ test('talkId is unique even when two talks share a title', () => {
     '2017-06-22-the-road-to-single-dex',
   ]);
   assert.equal(new Set(ids).size, ids.length,
-    'two talks share the title "The Road to Single Dex" — the date is what separates them');
+    'two talks share the title "The Road to Single Dex", so the date must tell them apart');
 });
 
 test('talkId slugs punctuation and case away', () => {
@@ -78,13 +67,8 @@ test('loadTalks returns the talks array from the asset', async () => {
   assert.equal(talks[0].title, 'The Road to Single Dex');
 });
 
-// `structuredContent` is typed Record<string, unknown> — the honest type for a
-// payload whose shape depends on which tool ran — so reading a member off it is
-// a type error until something narrows it. These two say which tool's answer a
-// given assertion expects, and a wrong guess fails the type check rather than
-// the assertion, which is the earlier and clearer failure.
-// `as unknown as` is required for the second: TypeScript refuses a direct cast
-// from Record<string, unknown> to an interface it shares no members with.
+// What each tool returns. TypeScript does not allow a direct cast to TalkDetail,
+// so it goes through `unknown`.
 const listed = (result: ToolResult) => result.structuredContent as { talks: TalkSummary[] };
 const detailed = (result: ToolResult) => result.structuredContent as unknown as TalkDetail;
 
@@ -109,7 +93,7 @@ test('talkSummary carries the links in the same shape the site uses', () => {
 
 test('talkSummary omits links a talk does not have', () => {
   const summary = talkSummary(TALKS[0]);
-  assert.equal('video' in summary, false, 'the GDG talk has no youtube id — omit, never null');
+  assert.equal('video' in summary, false, 'the GDG talk has no youtube id, so leave video out');
 });
 
 test('list_talks returns every talk, newest first', async () => {
@@ -139,7 +123,7 @@ test('get_talk distinguishes the two talks that share a title', async () => {
   const summit = await callTool('get_talk', { id: '2017-06-22-the-road-to-single-dex' }, stubAssets());
   assert.equal(detailed(sf).where, 'GDG SF Meetup');
   assert.equal(detailed(summit).where, 'Gradle Summit');
-  // Each was given from its own deck, under the same title.
+  // Same title, but each event had its own slides.
   assert.equal(detailed(sf).slides, 'https://speakerdeck.com/player/0ed2bc571973430abe73af6c1d82e7cf');
   assert.equal(detailed(summit).slides, 'https://speakerdeck.com/player/f87003a516e24a9fb11fcc119e535450');
 });
@@ -171,13 +155,7 @@ test('decodeHeaderValue refuses undecodable sentinel values', () => {
     'returning the raw string would let a broken header match the body by accident');
 });
 
-/**
- * `dispatch` returns one arm of a union, so `const { result } = ...` is
- * `Record<string, unknown> | undefined` and every read off it is an error.
- * These assert which arm came back — and a wrong arm fails with the *other*
- * arm's contents in the message, which is the thing you want to see when a test
- * that expected a result got an error instead.
- */
+/** The result of a dispatch. Fails with the error if there is one. */
 const resultOf = async (message: unknown, env: Env): Promise<Payload> => {
   const answer = await dispatch(message, env);
   assert.ok(answer.result, `expected a result, got error ${JSON.stringify(answer.error)}`);
@@ -224,7 +202,6 @@ test('tools/call runs the tool', async () => {
   const result = await resultOf(
     rpc('tools/call', { name: 'list_talks', arguments: {} }), stubAssets());
   assert.equal(result.resultType, 'complete');
-  // The tool result is spread into the RPC result, so structuredContent is here.
   assert.equal(result.structuredContent.talks.length, 3);
 });
 
@@ -261,7 +238,7 @@ test('an unknown method is method not found', async () => {
 test('a legacy initialize is rejected as an unknown method, not honoured', async () => {
   const error = await errorOf(rpc('initialize'), stubAssets());
   assert.equal(error.code, -32601,
-    'this server implements 2026-07-28 only — there is no handshake to answer');
+    'this server implements 2026-07-28 only, which has no handshake');
 });
 
 test('a non-2.0 jsonrpc field is an invalid request', async () => {
@@ -278,10 +255,10 @@ test('a null id is an invalid request', async () => {
   assert.equal(error.code, -32600, 'MCP forbids a null id, unlike base JSON-RPC');
 });
 
-/** Overrides a case needs: extra or replacement headers, or a raw unparsed body. */
+/** Extra headers, or a raw body, for one request. */
 interface PostOptions {
   headers?: Record<string, string>;
-  /** Sent verbatim instead of JSON.stringify(body) — for malformed-body cases. */
+  /** Sent as it is, for malformed bodies. */
   raw?: string;
 }
 
@@ -380,7 +357,7 @@ test('a notification is 202 with no body', async () => {
   assert.equal(await response.text(), '');
 });
 
-test('GET and DELETE are 405 — this revision has no GET stream and no sessions', async () => {
+test('GET and DELETE are 405: this revision has no GET stream and no sessions', async () => {
   for (const method of ['GET', 'DELETE']) {
     const response = await handleMcp(
       new Request('https://jaredsburrows.com/mcp', { method }), stubAssets());
@@ -421,9 +398,8 @@ test('an oversized body is refused before it is parsed', async () => {
 });
 
 /**
- * A body that yields 1 KiB chunks for as long as anyone reads it, and records
- * how far it was read. Endless on purpose: a handler that buffered it would
- * never return, so a passing test proves the read stopped.
+ * An endless body of 1 KiB chunks that records how far it was read. A handler
+ * that buffered it would never return.
  */
 const endlessBody = () => {
   const probe = { pulls: 0, cancelled: false };
@@ -485,13 +461,13 @@ test('a body of exactly the cap is accepted', async () => {
 
 test('readBodyWithin counts bytes, not characters', async () => {
   const request = (body: string) => new Request('https://jaredsburrows.com/mcp', { method: 'POST', body });
-  // 32,769 two-byte characters: under the cap by length, 65,538 bytes on the wire.
+  // 32,769 two-byte characters are 65,538 bytes, just over the limit.
   assert.equal(await readBodyWithin(request('\u00e9'.repeat(32769)), 65536), null);
   assert.equal(await readBodyWithin(request('\u00e9'.repeat(32768)), 65536), '\u00e9'.repeat(32768));
   assert.equal(await readBodyWithin(new Request('https://jaredsburrows.com/mcp', { method: 'POST' }), 65536), '');
 });
 
-/** A body delivered as exactly these chunks, recording whether it was cancelled or read at all. */
+/** A body sent in exactly these chunks. Records reads and cancellation. */
 const chunkedBody = (chunks: Uint8Array[], headers: Record<string, string> = {}) => {
   const probe = { pulls: 0, cancelled: false };
   let next = 0;
@@ -510,7 +486,7 @@ const chunkedBody = (chunks: Uint8Array[], headers: Record<string, string> = {})
 };
 
 test('readBodyWithin decodes a character split across chunks', async () => {
-  // A 3-byte and a 4-byte character: every cut point lands inside one of them somewhere.
+  // One 3-byte and one 4-byte character, cut at every position.
   const text = 'a\u20acb\u{1d11e}c';
   const bytes = new TextEncoder().encode(text);
   for (let cut = 1; cut < bytes.length; cut++) {
@@ -549,7 +525,7 @@ test('a malformed body is a parse error', async () => {
   assert.equal(((await response.json()) as Payload).error.code, -32700);
 });
 
-test('a JSON-RPC batch is refused — this revision has no batching', async () => {
+test('a JSON-RPC batch is refused: this revision has no batching', async () => {
   const response = await handleMcp(
     post(null, { raw: JSON.stringify([rpc('tools/list')]), headers: { 'mcp-method': 'tools/list' } }),
     stubAssets());

@@ -4,38 +4,26 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <!-- Lets the browser paint the right background before home.css arrives
-         (the stylesheet re-declares color-scheme on :root). -->
+    <!-- Sets the background before home.css loads. -->
     <meta name="color-scheme" content="light dark">
-    <!-- Mirrors the _headers CSP (applied by Cloudflare only) so local previews
-         get it too; frame-ancestors is header-only and omitted here. script-src
-         is looser than the header's on purpose: a page has to satisfy every
-         policy it carries, and the script Cloudflare injects matches no hash
-         and cannot be given a nonce from a meta tag, so hashes here would block
-         it. The header is the policy that restricts inline scripts. -->
+    <!-- Repeats the CSP in _headers for local previews. script-src is looser
+         here because the script Cloudflare injects would fail a hash, and a
+         page must satisfy both policies. frame-ancestors only works in the
+         header. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://*.googletagmanager.com; style-src 'self' 'sha256-BOdApj1rLJ35etdWkVeqb73T5scRBMFzC5n/meeVRSc=' 'sha256-xrQoiFKbHaVHeyg6V5ZmEx2WzANiL6K2qm/dmvpfpbE='; img-src 'self' https://*.googletagmanager.com https://*.google-analytics.com https://img.youtube.com https://speakerd.s3.amazonaws.com; connect-src 'self' https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://stats.g.doubleclick.net https://www.google.com https://cloudflareinsights.com https://api.github.com https://api.stackexchange.com; frame-src https://*.googletagmanager.com https://www.youtube-nocookie.com https://speakerdeck.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 
     <title>Jared Burrows — Software Engineer</title>
-    <!-- The search snippet, so it is cut to fit one: a result page shows about
-         160 characters, and this used to be the whole 324-character bio. It
-         is the bio's first sentence without "cross-platform". og:description and
-         twitter:description below repeat it, index.md and llms.txt quote it,
-         and validate-site.ts holds all of them to this tag. The full bio is
-         the paragraph on the page and the description in the JSON-LD. -->
+    <!-- At most 160 characters, which is about what a search result shows.
+         validate-site.ts keeps the copies of this text in sync. -->
     <meta name="description" content="Software engineer with 15 years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
     <link rel="preload" href="static/image/avatar.webp" as="image" fetchpriority="high">
 
-    <!-- Warms TLS for the two APIs home.js polls after parse, so the footer
-         counters land sooner when a number has actually changed. These were
-         dropped once as ceremony and come back for that latency alone: the
-         counts are baked into the HTML and neither origin is on the critical
-         path, so this does nothing for LCP whatever Lighthouse estimates.
-         fetch() sends no credentials cross-origin, so the hints must be
-         anonymous (crossorigin) or the sockets they open go unused. -->
+    <!-- For the live counts in home.js. Needs crossorigin, because fetch()
+         sends no credentials to another origin. -->
     <link rel="preconnect" href="https://api.github.com" crossorigin>
     <link rel="preconnect" href="https://api.stackexchange.com" crossorigin>
 
-    <!-- Global site tag (gtag.js) - Google Analytics -->
+    <!-- Google Analytics -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-69EHJ9K7LX"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
@@ -44,25 +32,18 @@
 
       gtag('config', 'G-69EHJ9K7LX');
     </script>
-    <!-- End Global site tag (gtag.js) - Google Analytics -->
     <!-- Google Tag Manager -->
     <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
     new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
     j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
     })(window,document,'script','dataLayer','GTM-5DMBGS2');</script>
-    <!-- End Google Tag Manager -->
 
-    <!-- The stylesheet stays below the analytics snippets: an inline script that
-         follows a pending stylesheet waits for it, which would delay gtm.js. -->
+    <!-- Keep this below the analytics: an inline script waits for a stylesheet
+         above it. -->
     <link rel="stylesheet" href="static/css/home.css" type="text/css">
-    <!-- Nothing can expand a talk without JavaScript, so with scripting off
-         every panel is laid open, the toggle glyph is hidden, and the row's
-         grid drops the column the glyph was in, at both widths. The rows are
-         plain headings in the markup until home.js puts a button in each, so
-         nothing is announced or focused as a control that does not work.
-         home.css opens the panels itself when home.js fails to load. After the
-         stylesheet, so these win on source order alone. -->
+    <!-- Without JavaScript, show every talk open and hide the toggle. Must come
+         after home.css. -->
     <noscript>
       <style>
         .talk-panel { grid-template-rows: 1fr; }
@@ -77,54 +58,25 @@
     <link rel="icon" href="favicon.ico" type="image/x-icon" sizes="16x16 32x32 48x48">
     <link rel="canonical" href="https://jaredsburrows.com/">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
-    <!-- RFC 9727 §3: the markup form of the api-catalog relation, alongside the
-         Link header _headers sets on / — an agent that only parses HTML finds
-         the catalog too. -->
     <link rel="api-catalog" href="/.well-known/api-catalog">
-    <!-- ARD capability manifest, for agents that read the markup instead of
-         probing /.well-known. Each relation points at its own spec's file:
-         `ard` is the v0.91 primary, `ai-catalog` the predecessor path the
-         current scanner probes. Both files are byte-identical. -->
+    <!-- ARD manifest. The two files are identical. -->
     <link rel="ard" href="/.well-known/ard.json">
     <link rel="ai-catalog" href="/.well-known/ai-catalog.json">
-    <!-- The markdown twin of this page. An agent that prefers markdown finds it
-         from the markup; src/worker.mjs also serves it from / when the request
-         names text/markdown in Accept. -->
+    <!-- src/worker.mts also serves this at / when Accept asks for
+         text/markdown. -->
     <link rel="alternate" type="text/markdown" href="/index.md">
     <link rel="alternate" type="application/atom+xml" title="Blog — jaredsburrows.com" href="/blog/feed.xml">
     <meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)">
-    <!-- Deferred: fetched in parallel with the page, run in order after parse.
-         home.js makes the talks in the markup below an accordion and needs
-         neither of the others. talks.js defines window.TALKS for webmcp.js,
-         which registers the talks as WebMCP tools for an agent driving this
-         tab and does nothing in a browser without document.modelContext. -->
+    <!-- webmcp.js reads window.TALKS, so talks.js must come first. -->
     <script src="static/js/talks.js" defer></script>
     <script src="static/js/home.js" defer></script>
     <script src="static/js/webmcp.js" defer></script>
 
-    <!-- Schema Meta Data - https://Schema.org/ -->
-    <!-- One block, one @graph: the @id values tie the nodes together, and
-         validate-site.ts fails if one is misspelled.
-         Every field has to be sourceable from the site. Two are written only
-         here: alternateName, the full name, and the companies' own addresses.
-         Person: worksFor, alumniOf and hasOccupation are the Experience rows
-         below, and SoftwareSourceCode the Open source rows. Do not edit those
-         by hand: edit the rows and paste what validate-site.ts prints. alumniOf
-         is the past employers; no school is recorded in this repo. The
-         consulting clients are not employers, so only hasOccupation has those
-         jobs.
-         WebSite: the site name, so search results can show "Jared Burrows"
-         instead of the bare domain; it matches og:site_name below. Deliberately
-         no potentialAction/SearchAction. Google deprecated the Sitelinks
-         Searchbox in Oct 2024 and removed it in Nov 2024, and this site has no
-         search endpoint to point one at.
-         ProfilePage: dateModified is the lastmod of / in sitemap.xml. No
-         dateCreated, which is optional and recorded nowhere.
-         PresentationDigitalDocument: the slide decks of the talks below. Do not
-         edit those by hand: edit static/js/talks.ts, build, and paste what
-         validate-site.ts prints. Each url is the deck's public page, not the
-         bare player the talks embed. -->
+    <!-- Do not edit the jobs, projects or slide decks here by hand. Edit the
+         rows below, or static/js/talks.ts and build, then paste what
+         validate-site.ts prints. dateModified is the lastmod of / in
+         sitemap.xml. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -341,14 +293,10 @@
         ]
       }
     </script>
-    <!-- End Schema Meta Data -->
 
     <!-- OpenGraph Meta - https://ogp.me/ -->
-    <!-- og:image is the 1200×630 card, not the portrait: a link preview is a
-         wide frame, and a square photo in one is either cropped or shrunk to a
-         thumbnail. The portrait stays the Person image in the JSON-LD above,
-         which is asking a different question. .github/social-card.html is the
-         card's source. -->
+    <!-- Link previews are wide, so og:image is a card instead of the portrait.
+         Its source is .github/social-card.html. -->
     <meta property="og:type" content="website">
     <meta property="og:title" content="Jared Burrows — Software Engineer">
     <meta property="og:description" content="Software engineer with 15 years building mobile and cloud products for Adobe, Google, Microsoft, Nike, NBCUniversal, Yahoo, and Northrop Grumman.">
@@ -376,7 +324,6 @@
     <!-- Google Tag Manager (noscript) -->
     <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-5DMBGS2"
                       height="0" width="0" hidden></iframe></noscript>
-    <!-- End Google Tag Manager (noscript) -->
 
     <main class="wrap">
       <div class="id">
@@ -423,11 +370,8 @@
       </nav>
       <div class="jobs">
         <h2>Experience</h2>
-        <!-- Newest first. Not links, so nothing here reacts to a pointer.
-             index.md lists the same rows, and validate-site.ts holds it to
-             these. The role is not redundant: the grid rows have no list
-             marker, and without one Safari does not tell VoiceOver that this
-             is a list. -->
+        <!-- Newest first. index.md has the same rows. Safari needs the role to
+             announce a list that has no markers. -->
         <ul role="list">
           <li>
             <span class="t">Adobe</span>
@@ -475,9 +419,8 @@
       </div>
       <div class="projects">
         <h2 id="open-source">Open source</h2>
-        <!-- One line each, from the repository's own description. No star counts:
-             they go stale. index.md and llms.txt list the same four, and
-             validate-site.ts holds both to these rows. -->
+        <!-- index.md and llms.txt list the same projects. No star counts, which
+             go stale. -->
         <nav aria-labelledby="open-source">
           <a href="https://github.com/jaredsburrows/gradle-license-plugin" target="_blank" rel="noopener" aria-describedby="new-tab">
             <span class="t">gradle-license-plugin</span>
@@ -503,12 +446,9 @@
       </div>
       <div class="talks">
         <h2>Presentations</h2>
-        <!-- Every talk, as markup: a reader without JavaScript and a crawler
-             that runs none both get the list. Do not edit this element by
-             hand. Edit static/js/talks.ts, run `npm run build`, and only then
-             run `node .github/validate-site.ts`: it reads the compiled
-             talks.js, prints the block to paste here, and fails the build until
-             the two agree. home.js only makes these rows an accordion. -->
+        <!-- Do not edit this element by hand. Edit static/js/talks.ts, run
+             `npm run build`, then `node .github/validate-site.ts`, and paste
+             what it prints. -->
         <div id="talks-list">
           <div class="talk" data-speakerdeck="0ed2bc571973430abe73af6c1d82e7cf">
             <h3>

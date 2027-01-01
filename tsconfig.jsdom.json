@@ -1,21 +1,7 @@
-// Type checking for the CI tests that mount the site in a DOM.
-//
-// A third program, for the same reason that split the first two. This is the
-// only code in the repo that legitimately needs Node's globals and the DOM at
-// once: it is a `node:test` script (fs, path, node:assert) that drives a jsdom
-// document. @types/jsdom declares that need with `/// <reference lib="dom" />`,
-// so folding it into tsconfig.json would hand `document`, `window` and
-// `HTMLElement` to src/worker.mts and the three validators -- none of which
-// have them at runtime. Keeping the DOM fenced into this config preserves the
-// property tsconfig.json's comment describes, rather than quietly dropping it
-// to make one new file compile.
-//
-// Browser code is still not checked here: it is `.js` under static/, this
-// config only reads `.mts` under .github/, and the two sets do not overlap.
-//
-// The `.mts` extension also keeps this file out of tsconfig.json, whose
-// `.github/**/*.ts` pattern matches the validators and not this -- which is
-// exactly the fencing the paragraph above describes, enforced by the glob.
+// Type checking for the .mts files in .github, which are build scripts and
+// tests. Some tests use jsdom, so they need both Node's globals and the DOM.
+// They have their own config to keep DOM globals out of tsconfig.json, where
+// `document` would pass the check and then fail in the Worker.
 {
   "compilerOptions": {
     "noEmit": true,
@@ -24,29 +10,20 @@
     "checkJs": true,
     "strict": true,
 
-    // Matches tsconfig.json: .mts is ESM, the way Node reads it.
     "module": "nodenext",
     "moduleResolution": "nodenext",
 
-    // webmcp.test.mts imports '../src/mcp.mts' by its real filename, to compare
-    // the tools the page registers against the ones the server exports. Same
-    // reason, and the same noEmit pairing, as in tsconfig.json. It does pull
-    // src/mcp.mts into this program, where it is checked a second time against
-    // the DOM's `Request` and `Response` — harmless, since it uses only what
-    // both libraries declare.
+    // Allows imports such as '../src/mcp.mts', which Node needs by full name.
     "allowImportingTsExtensions": true,
 
     "target": "es2023",
     "lib": ["es2023", "dom", "dom.iterable"],
 
-    // Node's globals, plus jsdom's own declarations, which arrive through the
-    // `import` rather than from here.
+    // jsdom's types come in through its import.
     "types": ["node"],
 
     "skipLibCheck": true
   },
-  // types/*.d.ts, not just talks.d.ts: browser.d.ts is what puts `TALKS` on
-  // `Window`, and jsdom's `DOMWindow` extends `Window`, so the test reads
-  // `page.window.TALKS` as `Talk[] | undefined` instead of `any`.
+  // types/browser.d.ts adds `TALKS` to `Window`, which the tests read.
   "include": [".github/**/*.mts", "types/*.d.ts"]
 }

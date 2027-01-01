@@ -1,7 +1,4 @@
-// Unit tests for src/a2a.mts — the A2A endpoint at POST /a2a that
-// /.well-known/agent-card.json names. Like /mcp, it answers only machines, so a
-// protocol mistake looks exactly like a working site; these cases are the
-// contract.
+// Unit tests for src/a2a.mts.
 //
 // Run: node --test src/a2a.test.mts
 
@@ -11,7 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import { A2A_PATH, AGENT_VERSION, PROTOCOL_VERSION, SKILL_IDS, dispatch, handleA2a, requestedVersion, route } from './a2a.mts';
 
-/** A protocol payload, as a test reads one; see mcp.test.mts for why. */
+/** JSON as a test reads it. */
 type Payload = Record<string, any>;
 
 const TALKS = [
@@ -188,9 +185,8 @@ test('transport: preflight, method, media type, size and parse errors', async ()
 });
 
 /**
- * A body that yields 1 KiB chunks for as long as anyone reads it, and records
- * how far it was read. Endless on purpose: a handler that buffered it would
- * never return, so a passing test proves the read stopped.
+ * An endless body of 1 KiB chunks that records how far it was read. A handler
+ * that buffered it would never return.
  */
 const endlessBody = () => {
   const probe = { pulls: 0, cancelled: false };

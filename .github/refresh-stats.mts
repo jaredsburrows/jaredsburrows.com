@@ -1,12 +1,6 @@
-// Refreshes the two counts baked into index.html: GitHub followers and Stack
-// Overflow reputation. home.js replaces both with live numbers in the browser,
-// so these are what a crawler reads, what a visitor sees until the APIs answer,
-// and all there is when they do not.
-//
-// Run by hand: `npm run refresh-stats`, then review the diff and commit it.
-// There is no scheduled workflow on purpose: it would need permission to write
-// to the repository, to keep two numbers fresh that every browser refreshes
-// anyway.
+// Updates the GitHub and Stack Overflow counts in index.html, which show until
+// home.js gets the live ones. Run `npm run refresh-stats` by hand and commit
+// the diff.
 
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -16,14 +10,16 @@ export interface Stats {
   reputation: number;
 }
 
-/** The slice of `fetch` this uses, so a test can pass one that never connects. */
+/** The part of `fetch` this uses, so a test can replace it. */
 type Fetch = (url: string) => Promise<{ ok: boolean; status: number; json: () => Promise<any> }>;
 
-// The same two requests home.ts makes.
+// The same requests as home.ts.
 const GITHUB = 'https://api.github.com/users/jaredsburrows';
 const STACK_OVERFLOW = 'https://api.stackexchange.com/2.3/users/950427?site=stackoverflow';
 
-/** Both counts, or a throw: a half-refreshed or zeroed page is worse than a stale one. */
+/**
+ * Throws unless both counts are good: an old number is better than a wrong one.
+ */
 export const fetchStats = async (fetchJson: Fetch): Promise<Stats> => {
   const count = async (url: string, pick: (body: any) => unknown): Promise<number> => {
     const response = await fetchJson(url);
@@ -40,7 +36,7 @@ export const fetchStats = async (fetchJson: Fetch): Promise<Stats> => {
   };
 };
 
-/** index.html with both counts replaced, worded and formatted as home.ts does. */
+/** Words and formats the counts as home.ts does. */
 export const withStats = (html: string, { followers, reputation }: Stats): string => {
   let result = html;
   for (const [id, text] of [

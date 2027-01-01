@@ -1,6 +1,6 @@
-// Tests for build-blog.mts. Each one writes posts into a scratch site, runs the
-// real script on it, and reads what came out the way a browser or a feed reader
-// would. The last group runs validate-site.ts over a copy of the whole site.
+// Runs build-blog.mts on posts in a scratch site and reads the output. The last
+// group runs validate-site.ts on a copy of the whole site.
+//
 // Run: node --test .github/build-blog.test.mts
 
 import { after, test } from 'node:test';
@@ -37,7 +37,7 @@ const build = (site: string): void => {
   assert.equal(status, 0, output);
 };
 
-/** An empty site with these posts. The sitemap is the real one without a blog. */
+/** A site with only these posts. */
 const siteWith = (posts: Posts): string => {
   const site = fs.mkdtempSync(path.join(scratch, 'site-'));
   fs.writeFileSync(path.join(site, 'sitemap.xml'), sitemap);
@@ -320,7 +320,7 @@ for (const [name, file, text, message] of [
   });
 }
 
-// --- validate-site.ts over the real site with a blog in it.
+// validate-site.ts on the real site with a blog in it.
 
 const SLUG = '2027-01-05-x';
 const PAGE = `blog/${SLUG}.html`;
@@ -365,7 +365,7 @@ for (const [name, file, from, to, message] of [
   ['broken JSON-LD', PAGE, '"@context"', '@context"', 'is not valid JSON'],
   ['a page missing from the sitemap', 'sitemap.xml', URL_OF(SLUG), URL_OF('2027-01-05-gone'), `does not list ${URL_OF(SLUG)}`],
   ['a sitemap entry with no page', 'sitemap.xml', URL_OF(SLUG), URL_OF('2027-01-05-gone'), 'gone, which is not the canonical URL'],
-  ['no redirect from /blog', '_redirects', '/blog /blog/ 301', '', 'has no rule for /blog '],
+  ['no redirect from /blog', '_redirects', '/blog /blog/ 301', '', 'has no rule for /blog.'],
   ['a temporary redirect from /blog/index', '_redirects', '/blog/index /blog/ 301', '/blog/index /blog/ 302', 'must redirect there with a 301'],
   ["no redirect from a post's file name", '_redirects', '/blog/*.html /blog/:splat 301', '', "a post's .html"],
   ['posts without a charset', '_headers', '/blog/2*', '/blog/3*', '"/blog/2*" rule does not set'],
